@@ -6,7 +6,9 @@
   "main": "dist-electron/main/index.js",
   "scripts": {
     "dev": "npm run electron:dev",
+    "preelectron:dev": "node scripts/copy-plugin.js",
     "electron:dev": "concurrently -k \"vite dev\" \"wait-on http-get://localhost:5173/ && electron . --remote-debugging-port=9222 --disk-cache-dir=./.electron-cache\"",
+    "copy:plugin": "node scripts/copy-plugin.js",
     "prebuild": "npm run clean",
     "build": "npm run clean && vite build && electron-builder",
     "clean": "rimraf dist release dist-electron",
