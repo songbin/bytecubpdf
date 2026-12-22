@@ -14,6 +14,13 @@
   "protocolTypePlaceholder": "Select protocol type",
   "apiKey": "API Key",
   "apiCheck":"Check",
+  "checkDialog": {
+    "title": "Check Model",
+    "description": "Select a text model to test the connection",
+    "placeholder": "Select a text model",
+    "confirm": "Start Check",
+    "noTextModels": "No text model is available on this platform. Please add a text model first."
+  },
   "apiKeyPlaceholder": "Enter platform API key",
   "apiUrl": "API URL",
   "apiUrlPlaceholder": "Enter base URL",

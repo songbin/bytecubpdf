@@ -1,5 +1,6 @@
 import { LlmModelManager } from '@/renderer/service/manager/LlmModelManager'
 import { SettingLLMModel, SettingLLMPlatform } from '@/renderer/model/settings/SettingLLM';
+import { resolveCheckModel } from '@/renderer/model/settings/ModelCheck';
 import { PROTOCOL_CAN_LLM, LLM_PROTOCOL } from '@/renderer/constants/appconfig'
 import { ClientConfig } from '@/renderer/llm/core/config/LlmConfig';
 import {CustomOpenAI} from '@/renderer/llm/custom/CustomOpenAI'
@@ -32,8 +33,9 @@ export class ChatService {
   /**
    * 用于进行回声测试的方法
    * @param platformId - 大模型平台的唯一标识符
+   * @param modelId - 用于测试的模型标识符，未指定时使用平台下的第一个模型
    */
-  async echoTest(platformId: string): Promise<boolean> {
+  async echoTest(platformId: string, modelId?: string): Promise<boolean> {
     console.log(`Received platform ID: ${platformId}`);
     try {
         const platform = await this.llmManager.getPlatform(platformId)
@@ -44,10 +46,7 @@ export class ChatService {
         if(!platform.models || platform.models.length === 0) {
             throw new Error('请至少配置一个模型')
         }
-        const model = platform.models[0]
-        if(!model) {
-            throw new Error('Model not found') 
-        }
+        const model = resolveCheckModel(platform.models, modelId)
         const baseurl = platform.apiUrl
         const apiKey = platform.apiKey
         const modelName = model.id

@@ -40,7 +40,7 @@
                                         : t('settings.model.apiKeyPlaceholder.default')" 
                                     :disabled="isSiliconFlowFree"
                                     class="full-width-input" />
-                                <n-button type="primary" ghost @click="checkApiConnection" :disabled="isSiliconFlowFree">
+                                <n-button type="primary" ghost @click="openCheckDialog" :disabled="isSiliconFlowFree">
                                     {{ t('settings.model.apiCheck') }}
                                 </n-button>
                             </n-input-group>
@@ -184,6 +184,39 @@
                 </n-button>
             </template>
         </n-modal>
+
+        <!-- 检查模型对话框 -->
+        <n-modal
+            v-model:show="showCheckDialog"
+            :title="t('settings.model.checkDialog.title')"
+            preset="dialog"
+            :style="{ width: '420px', maxWidth: '90vw' }"
+            :mask-closable="!checkingApi"
+            :closable="!checkingApi"
+        >
+            <n-text depth="3">{{ t('settings.model.checkDialog.description') }}</n-text>
+            <n-select
+                v-model:value="selectedCheckModelId"
+                :options="textModelOptions"
+                :placeholder="t('settings.model.checkDialog.placeholder')"
+                :disabled="checkingApi"
+                filterable
+                style="margin-top: 12px"
+            />
+            <template #action>
+                <n-button :disabled="checkingApi" @click="showCheckDialog = false">
+                    {{ t('common.cancel') }}
+                </n-button>
+                <n-button
+                    type="primary"
+                    :loading="checkingApi"
+                    :disabled="!selectedCheckModelId"
+                    @click="confirmCheckModel"
+                >
+                    {{ t('settings.model.checkDialog.confirm') }}
+                </n-button>
+            </template>
+        </n-modal>
             </n-tab-pane>
            
         </n-tabs>
@@ -223,6 +256,7 @@ import { Add, TrashCan, Edit } from '@vicons/carbon'
 import { useI18n } from 'vue-i18n'
 import { PROTOCOL_CAN_LLM, LLM_PROTOCOL } from '@/renderer/constants/appconfig'
 import { SettingLLMModel, SettingLLMPlatform, getTypeLabels } from '@/renderer/model/settings/SettingLLM'
+import { getTextModels } from '@/renderer/model/settings/ModelCheck'
 import { LlmModelManager } from '@/renderer/service/manager/LlmModelManager'
 import { ChatService } from '@/renderer/service/chat/ChatService'
 
@@ -289,6 +323,9 @@ const currentModel = ref<Omit<SettingLLMModel, 'platformId'>>({
 
 // UI state
 const showDialog = ref(false)
+const showCheckDialog = ref(false)
+const selectedCheckModelId = ref<string | null>(null)
+const checkingApi = ref(false)
 const isEditing = ref(false)
 const submitting = ref(false)
 const currentModelIndex = ref(-1)
@@ -303,6 +340,13 @@ const modelTypes = computed(() => [
 
 const isSiliconFlowFree = computed(() => {
     return formData.value.id === 'siliconflowfree_builtin'
+})
+
+const textModelOptions = computed(() => {
+    return getTextModels(models.value).map(model => ({
+        label: model.name && model.name !== model.id ? `${model.name} (${model.id})` : model.id,
+        value: model.id
+    }))
 })
 
 const pricingTypes = computed(() => [
@@ -472,7 +516,7 @@ async function removeModel(index: number) {
 //以前这里是把所有模型删除然后从新写入
 //现在修改为只保存平台就行了
 //因为模型的修改已经单独处理了
-async function handleSave() {
+async function handleSave(): Promise<boolean> {
     try {
         await formRef.value?.validate()
         
@@ -484,21 +528,42 @@ async function handleSave() {
         // await llmManager.savePlatformWithModels(platformData)
         message.success(t('settings.model.messages.saveSuccess'))
         emit('platform-updated', platformData.id)
+        return true
     } catch (error) {
         message.error(t('settings.model.messages.saveError'))
+        return false
     }
 }
 
-async function checkApiConnection() {
+function openCheckDialog() {
+    if (textModelOptions.value.length === 0) {
+        message.warning(t('settings.model.checkDialog.noTextModels'))
+        return
+    }
+    selectedCheckModelId.value = null
+    showCheckDialog.value = true
+}
+
+async function confirmCheckModel() {
+    const modelId = selectedCheckModelId.value
+    if (!modelId || checkingApi.value) {
+        return
+    }
+    checkingApi.value = true
     try {
-        await handleSave()
-        message.loading(t('settings.model.messages.checkingApi'))
-        await chatService.echoTest(props.platformId)
+        const saved = await handleSave()
+        if (!saved) {
+            return
+        }
+        await chatService.echoTest(props.platformId, modelId)
         message.success(t('settings.model.messages.apiCheckSuccess'))
+        showCheckDialog.value = false
     } catch (error) {
         console.log('检查api key异常', error)
         const err = error as Error
         message.error(t('settings.model.messages.apiCheckFailed') + ': ' + err.message)
+    } finally {
+        checkingApi.value = false
     }
 }
 </script>
