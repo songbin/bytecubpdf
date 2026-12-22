@@ -4,11 +4,9 @@ import { TranslateHistory, TranslateStats } from '@/renderer/model/translate/Tra
 export class TranslateHistoryManager {
     private readonly tableName = 'translate_history';
 
-    // 在类内部添加字符串安全处理方法
-    private sanitizeString(value: any): string {
-        return typeof value === 'string' 
-            ? value.replace(/'/g, "''") 
-            : String(value ?? '');
+    // Values are passed as bound parameters; do not quote them again.
+    private textValue(value: unknown): string {
+        return value == null ? '' : String(value);
     }
     //根据id获取实体内容
     async queryHistory(id: number): Promise<TranslateHistory | null> {
@@ -19,26 +17,26 @@ export class TranslateHistoryManager {
     }
     async createHistory(history: Omit<TranslateHistory, 'id'|'createdAt'>): Promise<number> {
         // 对字符串字段统一进行安全处理
-        const sanitizedValues = [
-            this.sanitizeString(history.sourceFile),
-            this.sanitizeString(history.targetFile),
-            this.sanitizeString(history.sourceLanguage),
-            this.sanitizeString(history.targetLanguage),
+        const boundValues = [
+            this.textValue(history.sourceFile),
+            this.textValue(history.targetFile),
+            this.textValue(history.sourceLanguage),
+            this.textValue(history.targetLanguage),
             Math.round(history.timeConsumed),
             history.totalPages,
-            this.sanitizeString(history.translationEngine),
-            this.sanitizeString(history.platformId),
-            this.sanitizeString(history.platformName),
-            this.sanitizeString(history.modelId),
-            this.sanitizeString(history.modelName),
-            this.sanitizeString(history.ext1),
-            this.sanitizeString(history.ext2),
-            this.sanitizeString(history.ext3),
-            this.sanitizeString(history.ext4),
-            this.sanitizeString(history.ext5)
+            this.textValue(history.translationEngine),
+            this.textValue(history.platformId),
+            this.textValue(history.platformName),
+            this.textValue(history.modelId),
+            this.textValue(history.modelName),
+            this.textValue(history.ext1),
+            this.textValue(history.ext2),
+            this.textValue(history.ext3),
+            this.textValue(history.ext4),
+            this.textValue(history.ext5)
         ];
 
-        const result = await SqliteDbCore.executeQuery<{ lastInsertRowid: number }>(`
+        const result = await SqliteDbCore.executeRun(`
             INSERT INTO ${this.tableName} (
                 sourceFile, 
                 targetFile,
@@ -57,9 +55,11 @@ export class TranslateHistoryManager {
                 ext4,
                 ext5
             ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-        `, sanitizedValues);
-        
-        return 0; 
+        `, boundValues);
+        if (!Number.isSafeInteger(result.lastID) || Number(result.lastID) <= 0) {
+            throw new Error('翻译历史未返回有效的记录标识');
+        }
+        return Number(result.lastID);
     }
 
     async getPage(pageno = 1, pageSize = 20, biz = 'pdf'): Promise<TranslateHistory[]> {
@@ -68,7 +68,7 @@ export class TranslateHistoryManager {
             SELECT * 
             FROM ${this.tableName} 
             WHERE (ext1 = ? OR (? = 'pdf' AND ext1 = ''))
-            ORDER BY createdAt DESC 
+            ORDER BY createdAt DESC, id DESC
             LIMIT ? OFFSET ?
         `, [biz, biz, pageSize, offset]);
     }
@@ -80,6 +80,20 @@ export class TranslateHistoryManager {
             WHERE (ext1 = ? OR (? = 'pdf' AND ext1 = ''))
         `, [biz, biz]);
         return result[0]?.count || 0;
+    }
+
+    // 按列表的同一顺序定位记录所在页，供结果卡片直接回到本次翻译。
+    async getRecordPage(id: number, pageSize = 20, biz = 'pdf'): Promise<number | null> {
+        if (!Number.isSafeInteger(id) || id <= 0 || !Number.isInteger(pageSize) || pageSize <= 0) return null;
+        const result = await SqliteDbCore.executeQuery<{ position: number }>(`
+            SELECT position FROM (
+                SELECT id, ROW_NUMBER() OVER (ORDER BY createdAt DESC, id DESC) AS position
+                FROM ${this.tableName}
+                WHERE (ext1 = ? OR (? = 'pdf' AND ext1 = ''))
+            ) WHERE id = ?
+        `, [biz, biz, id]);
+        const position = Number(result[0]?.position);
+        return Number.isInteger(position) && position > 0 ? Math.ceil(position / pageSize) : null;
     }
 
     // 按翻译引擎统计

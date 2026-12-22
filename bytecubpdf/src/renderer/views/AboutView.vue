@@ -44,17 +44,20 @@
             </n-card>
           </n-grid-item>
 
-          <!-- 二维码区域 -->
+          <!-- 社群讨论区 -->
           <n-grid-item>
             <n-card title="💬 加入社群" size="small" class="custom-card">
-              <div class="qr-wrapper">
-                <n-image 
-                  src="https://www.docfable.com/images/wechat.jpg"
-                  width="200"
-                  preview-disabled
-                  class="qr-image"
-                />
-                <p class="qr-tip">扫码加入技术交流群</p>
+              <div class="community-wrapper">
+                <n-button
+                  block
+                  secondary
+                  type="primary"
+                  class="community-button"
+                  @click="openLink(communityUrl)"
+                >
+                  💬 前往 GitCode 讨论区
+                </n-button>
+                <p class="community-url">{{ communityUrl }}</p>
               </div>
             </n-card>
           </n-grid-item>
@@ -75,8 +78,7 @@ import {
   NButton, 
   NSpace,
   NDescriptions, 
-  NDescriptionsItem,
-  NImage 
+  NDescriptionsItem
 } from 'naive-ui'
 
 const quickLinks = [
@@ -92,6 +94,8 @@ const features = [
   { icon: '🌍', text: '语言通 - 支持多种种语言互译' },
   { icon: '🔒', text: '隐私守护者 - 本地处理保障安全' }
 ]
+
+const communityUrl = 'https://gitcode.com/songbinsky/bytecubpdf/discussions'
 
 const openLink = (url: string) => {
   (window as any).window.electronAPI?.openExternal(url)
@@ -156,25 +160,20 @@ const openLink = (url: string) => {
   background-color: #e0e7ff !important;
 }
 
-.qr-wrapper {
+.community-wrapper {
   text-align: center;
   padding: 8px 0;
 }
 
-.qr-image {
-  border-radius: 8px;
-  border: 1px solid #e4e7ed;
-  transition: transform 0.3s;
+.community-button {
+  margin: 8px 0;
 }
 
-.qr-image:hover {
-  transform: scale(1.03);
-}
-
-.qr-tip {
+.community-url {
   color: #666;
   font-size: 0.875rem;
   margin-top: 12px;
+  word-break: break-all;
 }
 
 .feature-icon {

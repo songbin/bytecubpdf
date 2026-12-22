@@ -26,6 +26,39 @@
       "es": "Spanish",
       "it": "Italian"
     },
+    "results": {
+      "generatedOne": "Translation complete · 1 PDF generated",
+      "generatedTwo": "Translation complete · 2 PDFs generated",
+      "readyOne": "Your translated PDF is ready to preview on this page.",
+      "readyTwo": "Your translated PDF and bilingual PDF are ready to preview on this page.",
+      "elapsedBefore": "Completed in",
+      "elapsedAfter": "s",
+      "previewActions": "Preview translation results",
+      "previewDual": "Preview bilingual PDF",
+      "previewMono": "Preview translated PDF",
+      "dualDescription": "Source and translated text in the same PDF",
+      "monoDescription": "Translated text only",
+      "dualMissing": "A bilingual PDF was not generated this time. The translated PDF is still available.",
+      "historySaving": "Saving to translation history…",
+      "historySavedHint": "You can also open this result again from Translation history.",
+      "viewHistory": "View in translation history",
+      "historySaveFailed": "Translation history was not saved. Your PDFs can still be previewed.",
+      "retrySave": "Retry saving",
+      "stillNotSaved": "Translation history is still not saved. Please try again later; your PDFs are still available."
+    },
+    "preview": {
+      "title": "PDF preview",
+      "close": "Close preview",
+      "maximize": "Maximize window",
+      "restore": "Restore window",
+      "versionTabs": "Translation versions",
+      "kinds": {
+        "dual": "Bilingual PDF",
+        "mono": "Translated PDF",
+        "source": "Original PDF"
+      },
+      "unavailableTitle": "Unable to resolve the PDF path"
+    },
     "tsform": {
       "sourceLang": "Source Language",
       "targetLang": "Target Language",
@@ -45,5 +78,24 @@
         "stop": "Stop"
       }
     }
+  },
+  "history": {
+    "columns": {
+      "file": "Source file",
+      "actions": "View and manage"
+    },
+    "actions": {
+      "source": "Original",
+      "mono": "Translated PDF",
+      "dual": "Bilingual PDF",
+      "compare": "Compare",
+      "delete": "Delete"
+    },
+    "directories": {
+      "source": "Source folder",
+      "translate": "Translation folder"
+    },
+    "notFound": "This translation record was not found. It may have been deleted.",
+    "loadFailed": "Could not load translation history. Please try again."
   }
 }

@@ -30,11 +30,18 @@ export function setupIPCHandlers() {
   // 窗口最大化/还原
   ipcMain.handle('maximize-window', (event) => {
     const window = BrowserWindow.fromWebContents(event.sender)
+    if (!window) return false
     if (window?.isMaximized()) {
       window.unmaximize()
+      return false
     } else {
-      window?.maximize()
+      window.maximize()
+      return true
     }
+  })
+
+  ipcMain.handle('is-window-maximized', (event) => {
+    return BrowserWindow.fromWebContents(event.sender)?.isMaximized() ?? false
   })
 
   // 窗口关闭
@@ -98,7 +105,8 @@ ipcMain.handle('openPath', async (_, path: string) => {
   // 执行更新/插入/删除
   ipcMain.handle('db:execute', async (_, sql: string, params: any[] = []) => {
     if (!db) throw new Error('Database not initialized')
-    await db.run(sql, params)
+    const result = await db.run(sql, params)
+    return { lastID: result.lastID, changes: result.changes }
   })
 
   // 事务处理
@@ -298,7 +306,5 @@ ipcMain.handle('verify-resource-path-downloads', async () => {
   // 检查模型文件是否存在于下载目录中,不做sha校验
   return await verifyModelFileExistDownloads();
 });
-
-
 
 

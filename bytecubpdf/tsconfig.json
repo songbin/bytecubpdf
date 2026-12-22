@@ -8,6 +8,8 @@
     "jsxFactory": "h",
     "jsxFragmentFactory": "Fragment",
     "moduleResolution": "bundler",
+    "allowImportingTsExtensions": true,
+    "noEmit": true,
     "esModuleInterop": true,
     "skipLibCheck": true,
     "forceConsistentCasingInFileNames": true,

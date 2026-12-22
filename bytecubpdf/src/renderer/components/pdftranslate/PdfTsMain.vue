@@ -1,8 +1,8 @@
 <template>
   <div>
-    <n-upload action="http://localhost:8089/pdf/import" :multiple="false" :file-list="fileList"
+    <n-upload action="http://localhost:8089/pdf/import" :multiple="false" :file-list="store.fileList"
       :data="uploadData" :disabled="isLoading" accept=".pdf,application/pdf" class="upload-area"
-      @before-upload="beforeUpload" @finish="handleUploadFinish" @error="handleUploadError" @change="handleFileChange">
+      @before-upload="beforeUpload" @finish="handleUploadFinish" @remove="handleRemoveFile" @update:file-list="handleFileChange">
       <n-upload-dragger class="upload-dragger">
         <div style="margin-bottom: 6px">
           <n-icon size="24" :depth="3">
@@ -178,13 +178,24 @@
             {{ t('pdfts.main.tsform.buttons.stop') }}
           </n-button>
         </n-flex>
-        <n-flex justify="center">
-          <div class="status-message" :class="statusClass" v-if="statusMessage">
+        <TranslationResultCard
+          :result="resultView.result"
+          :history-save="resultView.historySave"
+          :total-seconds="completedSeconds"
+          @preview="openPreview"
+          @history="goToTranslationHistory"
+          @retry-save="retryHistorySave"
+        />
+        <n-flex v-if="statusMessage && !resultView.result" justify="center">
+          <div class="status-message" :class="statusClass">
             <span>{{ statusMessage }}</span>
-            <n-progress type="line" :percentage="progressPercentage" indicator-placement="inside"
+            <n-progress v-if="statusClass === 'processing'" type="line" :percentage="progressPercentage" indicator-placement="inside"
               :status="statusClass === 'error' ? 'error' : 'default'" :processing="statusClass === 'processing'" />
           </div>
         </n-flex>
+        <n-alert v-if="resultView.notice" type="warning" :show-icon="true" :bordered="false">
+          {{ resultView.notice }}
+        </n-alert>
 
         <!-- 新增日志显示区域 -->
         <n-flex justify="center">
@@ -201,6 +212,11 @@
    
      
       <HelpFloatButton url="https://www.docfable.com/docs/usage/translatementor/translatepdf.html" />
+      <PdfPreviewModal
+        v-model:show="previewVisible"
+        :documents="resultView.result?.documents ?? []"
+        :initial-kind="previewKind"
+      />
       <DlTranslateResourceModal 
         :filesToDownload= filesToDownload
        />
@@ -238,6 +254,10 @@ defineOptions({
   name: 'PdfTsMain'
 })
 import { useRouter } from 'vue-router';
+import TranslationResultCard from './TranslationResultCard.vue';
+import PdfPreviewModal from './PdfPreviewModal.vue';
+import { usePdfTranslationResult } from '@/renderer/service/translate/PdfTranslationResult';
+import type { TranslationHistoryRecord } from '@/shared/pdfTranslateResult';
 import HelpFloatButton from '@/renderer/components/common/HelpFloatButton.vue'
 import {
   NTooltip,
@@ -246,7 +266,6 @@ import {
   NInfiniteScroll,
   useDialog,
   useMessage,
-  UploadFileInfo,
   NUpload,
   NInputNumber,
   NUploadDragger,
@@ -266,7 +285,9 @@ import {
   NSpace,
   NScrollbar,
   NEmpty,
+  NAlert,
 } from 'naive-ui';
+import type { UploadFileInfo } from 'naive-ui';
 import { CloudUpload } from '@vicons/carbon';
 import { useI18n } from 'vue-i18n';
 import { CheckmarkCircle, HelpCircle, AlertCircle } from '@vicons/ionicons5';
@@ -290,6 +311,13 @@ const historyManager = new TranslateHistoryManager();
 const filesToDownload = ref<FileDownloadItem[]>([])
 const { t } = useI18n();
 const router = useRouter();
+const previewVisible = ref(false);
+const previewKind = ref<'mono' | 'dual'>('mono');
+const completedSeconds = ref(0);
+const resultSession = usePdfTranslationResult({
+  createHistory: (record: TranslationHistoryRecord) => historyManager.createHistory(record),
+});
+const { view: resultView } = resultSession;
 const dialog = useDialog();
 const llmManager = new LlmModelManager();
 const pdfTsIndexDb = new PdfTsIndexDb();
@@ -326,9 +354,6 @@ const {
   statusMessage,
   isLoading,
   progressVisible,
-  isTranslationCompleted,
-  fileList,
-  translatedText,
   errorMessage,
   abortController,
   startTime,
@@ -353,7 +378,6 @@ const loadAssistantList = async () => {
 // 初始化平台数据
 onMounted(async () => {
   try {
-    startCheckTime.value = Date.now();
     // 初始化日志监听
     initLogListener();
     console.log('加载配置开始'); // 添加日志
@@ -361,7 +385,7 @@ onMounted(async () => {
     uploadData.value = { cache_dir: cacheDir , biz: UPLOAD_BIZ.ocr};
     await pdfTsIndexDb;
     const config = await pdfTsIndexDb.getConfig();
-    if (config) {
+  if (config) {
         formData.value = {
           sourceLang: config.sourceLang || '',
           targetLang: config.targetLang || '',
@@ -499,7 +523,7 @@ const beforeUpload = async (data: { file: UploadFileInfo; fileList: UploadFileIn
         });
       }
     });
-    fileList.value = [];
+    store.setFileList([]);
     return false;
   }
   return true;
@@ -523,7 +547,9 @@ const handleUploadFinish = ({ file, event }: { file: UploadFileInfo; event?: Pro
     const result = JSON.parse(response);
     if (result.code === 200) {
       message.success(`${file.name} 上传成功`);
+      resetForSelection();
       LocalStorageUtil.setPendingTranslation(result.data);
+      store.setFileList([file]);
     } else {
       message.error(result.msg || '文件上传失败');
     }
@@ -535,13 +561,36 @@ const handleUploadFinish = ({ file, event }: { file: UploadFileInfo; event?: Pro
   }
 };
 
-const handleFileChange = ({ fileList: newFileList }: { fileList: UploadFileInfo[] }) => {
-  fileList.value = newFileList.length > 0 ? [newFileList[newFileList.length - 1]] : [];
-  // 新增状态重置
+const handleFileChange = (newFileList: UploadFileInfo[]) => {
+  const next = newFileList.length > 0 ? [newFileList[newFileList.length - 1]] : [];
+  // Upload completion can replace the item object without changing its id.
+  const changed = next.length === 0 || !next.some(item => item.id === store.fileList[0]?.id);
+  store.setFileList(next);
+  if (changed) resetForSelection();
+};
+
+const handleRemoveFile = () => {
+  store.setFileList([]);
+  LocalStorageUtil.clearPendingTranslation();
+  resetForSelection();
   progressPercentage.value = 0;
   statusMessage.value = '';
   statusClass.value = '';
-  isLoading.value = false;
+  errorMessage.value = '';
+  store.clearErrors();
+};
+
+const resetForSelection = () => {
+  void stopActiveRequest();
+  resultSession.invalidate();
+  LocalStorageUtil.clearPendingTranslation();
+  completedSeconds.value = 0;
+  store.setTranslatedText('');
+  store.setIsTranslationCompleted(false);
+  previewVisible.value = false;
+  progressPercentage.value = 0;
+  statusMessage.value = '';
+  statusClass.value = '';
   errorMessage.value = '';
   store.clearErrors();
 };
@@ -549,6 +598,10 @@ const handleFileChange = ({ fileList: newFileList }: { fileList: UploadFileInfo[
 const handleUploadError = ({ file, event }: { file: UploadFileInfo; event?: ProgressEvent }) => {
   message.error(`${file.name} 上传失败`);
   console.error('上传错误:', event);
+  if (file.id === store.fileList[0]?.id) {
+    store.setFileList([]);
+    resetForSelection();
+  }
   return file;
 };
 
@@ -593,13 +646,13 @@ const handleEngineChange = (value: string) => {
   }
 };
 // 格式化请求数据
-const formatRequestData = async () => {
+const formatRequestData = async (config = { ...formData.value }) => {
   let apiKey = '';
   let baseUrl = '';
   let protocolType = '';
 
-  if (formData.value.platformId) {
-    const platform = await llmManager.getPlatformBasicInfo(formData.value.platformId);
+  if (config.platformId) {
+    const platform = await llmManager.getPlatformBasicInfo(config.platformId);
     if (platform) {
       apiKey = platform.apiKey || '';
       baseUrl = platform.apiUrl || '';
@@ -610,7 +663,7 @@ const formatRequestData = async () => {
   const cacheDir = await (window as any).window.electronAPI?.getCacheDirPath()
   // 获取术语列表并格式化
   let termsResponse = null
-  if (formData.value.enableTerms) {
+  if (config.enableTerms) {
     termsResponse = await termsService.getTerms().catch(err => {
       console.error('获取术语列表失败:', err);
       return new Map();
@@ -618,70 +671,44 @@ const formatRequestData = async () => {
   }
 
   // console.log('获取的术语列表:', termsResponse); // 打印获取的术语列表
-  const assistant = await assistantService.getAssistantByIdString(formData.value.assistantId)
+  const assistant = await assistantService.getAssistantByIdString(config.assistantId)
   const system_prompt = assistant?.prompt_content || ''
   return {
-    sourceLanguage: formData.value.sourceLang,
-    targetLanguage: formData.value.targetLang,
+    sourceLanguage: config.sourceLang,
+    targetLanguage: config.targetLang,
     platform: protocolType,
     system_prompt: system_prompt,
-    model: formData.value.modelId,
-    translate_engine: formData.value.engine,
-    threads: formData.value.threadCount,
+    model: config.modelId,
+    translate_engine: config.engine,
+    threads: config.threadCount,
     apiKey: apiKey,
     file_path: LocalStorageUtil.getPendingTranslation(),
     base_url: baseUrl,
     cache_dir: cacheDir, // 添加缓存目录到请求数据中
     term_dict: termsResponse,
-    max_pages: formData.value.maxPages, // 新增每页最大页数字段
-    enable_ocr: formData.value.enableOCR,  // 新增OCR识别字段
-    disable_rich_text: formData.value.disableRichText,  // 新增富文字段
-    enable_table: formData.value.enableTable,  // 新增表格翻译字段
-    enbale_dual: formData.value.enableDual,  // 新增双语对照字段
-    enable_clean: formData.value.enableClean,  // 新增优化体积字段
+    max_pages: config.maxPages, // 新增每页最大页数字段
+    enable_ocr: config.enableOCR,  // 新增OCR识别字段
+    disable_rich_text: config.disableRichText,  // 新增富文字段
+    enable_table: config.enableTable,  // 新增表格翻译字段
+    enbale_dual: config.enableDual,  // 保持后端契约拼写
+    enable_clean: config.enableClean,  // 新增优化体积字段
   };
 };
-// 在 handleTranslate 方法之前添加
-const formatHistoryParams = async (resultData: any) => {
-  // 立即捕获错误信息快照，避免在异步操作后丢失
-  const errorsSnapshot = [...errors.value];
-
-  const errorsJson = errorsSnapshot.length > 0 ? JSON.stringify(errorsSnapshot) : '';
-
-  // 获取平台和模型信息
-  let platformName = '';
-  let modelName = formData.value.modelId || '';
-
-  const platform = formData.value.platformId
-    ? await llmManager.getPlatformBasicInfo(formData.value.platformId)
-    : null;
-  platformName = platform?.platformName || '';
-
-  const model = formData.value.modelId
-    ? await llmManager.getModel(formData.value.platformId, formData.value.modelId)
-    : null;
-  modelName = model?.name || modelName;
-
-  const params = {
-    platformId: formData.value.platformId || '',
-    platformName: platformName,
-    modelId: formData.value.modelId || '',
-    modelName: modelName,
-    sourceFile: resultData.source,
-    targetFile: resultData.target,
-    sourceLanguage: formData.value.sourceLang,
-    targetLanguage: formData.value.targetLang,
-    timeConsumed: resultData.time_used || Math.floor((Date.now() - startTime.value) / 1000),
-    totalPages: resultData.total_pages || 0,
-    translationEngine: resultData.core,
-    ext1: 'pdf',  // 用于业务识别，这里设置为ocr
-    ext2: resultData.dual_file_name ? resultData.dual_file_name : '', //用户存储原生双语对照文件路径
-    ext3: '',
-    ext4: '',
-    ext5: errorsJson
-  };
-  return params;
+const openPreview = (kind: 'mono' | 'dual') => {
+  if (!resultView.result?.documents.some(doc => doc.kind === kind)) return;
+  previewKind.value = kind;
+  previewVisible.value = true;
 };
+const goToTranslationHistory = async () => {
+  const id = resultSession.historyIdFor();
+  if (id == null) return;
+  await router.push({ name: 'PdfTranslate', query: { panel: 'history', historyId: String(id) } });
+};
+const retryHistorySave = async () => {
+  await resultSession.retrySave();
+  if (resultView.historySave === 'failed') message.warning(t('pdfts.main.results.stillNotSaved'));
+};
+
 const toChatPdf = () => {
   router.push({ name: 'MainChat' })
 }
@@ -696,7 +723,7 @@ const handleTranslate = async () => {
     filesToDownload.value = await window.electronAPI.verifyFileDownloads();
     return
   }
-  if (fileList.value.length === 0) {
+  if (store.fileList.length === 0 || !LocalStorageUtil.getPendingTranslation()) {
     message.error('请先上传PDF文件');
     return;
   }
@@ -765,148 +792,220 @@ const handleTranslate = async () => {
   }
 
 };
- const startTranslate = async () =>{
-  try {
-    store.setIsLoading(true);
-    //isLoading.value = true;
-    //progressVisible.value = true;
-    store.setProgressVisible(true);
-    //progressPercentage.value = 0; 
-    store.setProgressPercentage(0)
-    store.setStartTime(Date.now());
-    store.setStatusMessage('正在初始化翻译任务...')
-    //statusClass.value = 'processing';
-    store.setStatusClass('processing')
+interface ActiveTask {
+  readonly id: number
+  readonly controller: AbortController
+  readonly taskId: string
+  active: boolean
+}
+let activeTask: ActiveTask | null = null
 
-    if (abortController.value) {
-      abortController.value.abort();
+const stopActiveRequest = async () => {
+  const task = activeTask
+  activeTask = null
+  resultSession.cancel(task?.id)
+  if (!task) return
+  task.active = false
+  store.setCurrentTaskId('')
+  store.setAbortController(null)
+  store.setIsLoading(false)
+  // Notify the backend before aborting the stream, while retaining its task_id.
+  if (task.taskId) {
+    try {
+      await axios.post('http://localhost:8089/pdf/cancel_translate', { task_id: task.taskId })
+    } catch (error) {
+      console.error('调用取消API失败:', error)
     }
-    //abortController.value = new AbortController();
-    store.setAbortController(new AbortController());
+  }
+  task.controller.abort()
+}
 
+const startTranslate = async () => {
+  const submittedForm = { ...formData.value };
+  await stopActiveRequest()
+  const platformId = submittedForm.platformId || ''
+  const modelId = submittedForm.modelId || ''
+  const [platformInfo, modelInfo] = await Promise.all([
+    platformId ? llmManager.getPlatformBasicInfo(platformId).catch(() => null) : Promise.resolve(null),
+    platformId && modelId ? llmManager.getModel(platformId, modelId).catch(() => null) : Promise.resolve(null),
+  ])
+  const platformName = platformInfo?.platformName || ''
+  const modelName = modelInfo?.name || modelId
+  const taskId = resultSession.begin({
+    subject: store.fileList[0]?.name || LocalStorageUtil.getPendingTranslation()?.replace(/\\/g, '/').split('/').pop() || '',
+    sourceLanguage: submittedForm.sourceLang || '',
+    targetLanguage: submittedForm.targetLang || '',
+    platformId,
+    platformName,
+    modelId,
+    modelName,
+    engine: submittedForm.engine || '',
+    expectedDual: submittedForm.enableDual === true,
+  })
+  const controller = new AbortController()
+  const task: ActiveTask = { id: taskId.id, controller, taskId: '', active: true }
+  activeTask = task
+  store.setAbortController(controller)
+  store.setIsLoading(true)
+  store.setProgressVisible(true)
+  store.setProgressPercentage(0)
+  store.setStartTime(Date.now())
+  store.setStatusMessage('正在初始化翻译任务...')
+  store.setStatusClass('processing')
+  completedSeconds.value = 0
+  store.setIsTranslationCompleted(false)
+
+  try {
+    const body = await formatRequestData(submittedForm)
+    if (!task.active || activeTask !== task) return
     await fetchEventSource('http://localhost:8089/pdf/translate', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify(await formatRequestData()),
-      signal: abortController.value?.signal,
+      body: JSON.stringify(body),
+      signal: controller.signal,
       openWhenHidden: true,
       async onopen(response) {
-        if (!response.ok) {
-          throw new Error('服务器返回错误状态');
+        if (!task.active || activeTask !== task) {
+          throw new DOMException('任务已结束', 'AbortError')
+        }
+        if (!response.ok) throw new Error(`服务器返回错误状态 (${response.status})`)
+        if (!response.headers.get('content-type')?.toLowerCase().startsWith('text/event-stream')) {
+          throw new Error('翻译服务未返回事件流')
         }
       },
       onmessage(event) {
-        const data = JSON.parse(event.data);
-        
-        if (data.errors && Array.isArray(data.errors) && data.errors.length > 0) {
-          store.addErrors(data.errors);
+        if (!task.active || activeTask !== task) return
+        let data: any
+        try {
+          data = JSON.parse(event.data)
+        } catch {
+          store.setErrorMessage('翻译服务返回了无法解析的消息')
+          store.setStatusMessage('⚠️ 翻译失败：无法解析服务消息')
+          store.setStatusClass('error')
+          return
         }
-        
-        // 处理任务启动事件,保存task_id
+        if (data.errors && Array.isArray(data.errors) && data.errors.length > 0) {
+          store.clearErrors()
+          store.addErrors(data.errors)
+        }
         if (data.status === 'task_started') {
-          store.setCurrentTaskId(data.task_id);
-          return;
+          if (typeof data.task_id === 'string' && data.task_id) task.taskId = data.task_id
+          store.setCurrentTaskId(task.taskId)
+          return
         }
         if (data.status === 'processing') {
-          const timeUsed = Math.floor((Date.now() - startTime.value) / 1000);
-          const remainingTime = data.progress > 0 ? Math.floor((100 - data.progress) * timeUsed / data.progress) : 0;
-
+          const timeUsed = Math.floor((Date.now() - startTime.value) / 1000)
+          const remainingTime = data.progress > 0 ? Math.floor((100 - data.progress) * timeUsed / data.progress) : 0
           if (data.core === 'pdfmath') {
             if (data.progress >= 90) {
-              store.setStatusMessage('正在生成翻译文件...');
-              //statusMessage.value = '正在生成翻译文件...';
+              store.setStatusMessage('正在生成翻译文件...')
             } else {
-              store.setStatusMessage(`已翻译 ${data.progress}% | 用时 ${timeUsed}s | 剩余约 ${remainingTime}s`);
-              //statusMessage.value = `已翻译 ${data.progress}% | 用时 ${timeUsed}s | 剩余约 ${remainingTime}s`;
+              store.setStatusMessage(`已翻译 ${data.progress}% | 用时 ${timeUsed}s | 剩余约 ${remainingTime}s`)
             }
           } else if (data.core === 'babeldoc') {
-            const stage = data.stage || '未知阶段';
-            const currentPage = data.current_page || '?';
-            const totalPages = data.total_pages || '?';
-            store.setStatusMessage(`已翻译 ${data.progress}% | ${stage}(${currentPage}/${totalPages}) | 用时 ${timeUsed}s`);
-            //statusMessage.value = `已翻译 ${data.progress}% | ${stage}(${currentPage}/${totalPages}) | 用时 ${timeUsed}s`;
+            const stage = data.stage || '未知阶段'
+            const currentPage = data.current_page || '?'
+            const totalPages = data.total_pages || '?'
+            store.setStatusMessage(`已翻译 ${data.progress}% | ${stage}(${currentPage}/${totalPages}) | 用时 ${timeUsed}s`)
           }
-
-          store.setProgressPercentage(data.progress);
-          //statusClass.value = 'processing';
-          store.setStatusClass('processing');
-        } else if (data.status === 'completed') {
-          const serverTimeUsed = data.time_used || Math.floor((Date.now() - startTime.value) / 1000);
-          const totalPages = data.result.total_pages || 1;
-          const speed = (totalPages / serverTimeUsed).toFixed(1);
-          const speedPerPage = (serverTimeUsed / totalPages).toFixed(1);
-
-          translatedText.value = data.result;
-          isTranslationCompleted.value = true;
-          store.setProgressPercentage(100);
-          store.setStatusMessage(`🎉 翻译完成 | 总耗时 ${serverTimeUsed}s | 均速 ${speed}页/秒 | 每页耗时 ${speedPerPage}s`);
-          //statusMessage.value = `🎉 翻译完成 | 总耗时 ${serverTimeUsed}s | 均速 ${speed}页/秒 | 每页耗时 ${speedPerPage}s`;
-          store.setStatusClass('success');
-          //statusClass.value = 'success';
-          store.setAbortController(null);
-          //abortController.value = null;
-
-          // 在翻译完成处理逻辑中修改为：
-          formatHistoryParams(data.result).then(history => {
-            historyManager.createHistory(history);
-          }).catch(err => {
-            console.error('保存翻译历史失败:', err);
-          });
-          console.log('翻译完成:', data);
-        } else if (data.status === 'error') {
-          store.setErrorMessage(data.message);
-          //errorMessage.value = data.message;
-          store.setStatusMessage(`⚠️ 翻译失败: ${data.message}`);
-          //statusMessage.value = `⚠️ 翻译失败: ${data.message}`;
-          store.setStatusClass('error');
-          //statusClass.value = 'error';
-          store.setAbortController(null);
-          //abortController.value?.abort();
+          store.setProgressPercentage(data.progress)
+          store.setStatusClass('processing')
+          return
+        }
+        if (data.status === 'completed') {
+          const elapsed = Math.max(1, Math.floor((Date.now() - startTime.value) / 1000))
+          if (!resultSession.finish(task.id, data.result, elapsed, [...errors.value])) {
+            task.active = false
+            resultSession.cancel(task.id)
+            store.setIsLoading(false)
+            store.setAbortController(null)
+            store.setCurrentTaskId('')
+            const failure = resultView.notice || '翻译服务未返回可预览的结果'
+            store.setErrorMessage(failure)
+            store.setStatusMessage(`⚠️ ${failure}`)
+            store.setStatusClass('error')
+            controller.abort()
+            return
+          }
+          task.active = false
+          store.setIsLoading(false)
+          store.setAbortController(null)
+          store.setCurrentTaskId('')
+          completedSeconds.value = elapsed
+          if (resultView.result) {
+            store.setTranslatedText(JSON.stringify(data.result))
+            store.setIsTranslationCompleted(true)
+            store.setProgressPercentage(100)
+              store.setStatusMessage('')
+              store.setStatusClass('success')
+          }
+          controller.abort()
+          return
+        }
+        if (data.status === 'error') {
+          task.active = false
+          resultSession.cancel(task.id)
+          const errorText = data.message || data.error || '翻译失败'
+          store.setIsLoading(false)
+          store.setAbortController(null)
+          store.setCurrentTaskId('')
+          store.setErrorMessage(errorText)
+          store.setStatusMessage(`⚠️ 翻译失败: ${errorText}`)
+          store.setStatusClass('error')
+          controller.abort()
         }
       },
       onerror(err) {
-        store.setErrorMessage(err.message);
-        //errorMessage.value = err.message;
-        store.setStatusMessage(`⚠️ 连接服务器失败: ${err.message}`);
-        //statusMessage.value = `⚠️ 连接服务器失败: ${err.message}`;
-        store.setStatusClass('error');
-        //statusClass.value = 'error';
-        store.setAbortController(null);
-        //abortController.value?.abort();
+        if (!task.active || activeTask !== task) throw err
+        task.active = false
+        resultSession.cancel(task.id)
+        store.setIsLoading(false)
+        store.setErrorMessage(err instanceof Error ? err.message : String(err))
+        store.setStatusMessage(`⚠️ 连接服务器失败: ${err instanceof Error ? err.message : String(err)}`)
+        store.setStatusClass('error')
+        store.setAbortController(null)
+        store.setCurrentTaskId('')
+        throw err
       },
-    });
+      onclose() {
+        if (!task.active || activeTask !== task) return
+        task.active = false
+        resultSession.cancel(task.id)
+        store.setIsLoading(false)
+        store.setAbortController(null)
+        store.setCurrentTaskId('')
+        store.setStatusMessage('⚠️ 翻译连接已结束，但尚未收到完成结果，请到翻译历史确认。')
+        store.setStatusClass('error')
+      },
+    })
+  } catch (error) {
+    if (task.active && activeTask === task) {
+      task.active = false
+      resultSession.cancel(task.id)
+      store.setIsLoading(false)
+      store.setAbortController(null)
+      store.setCurrentTaskId('')
+      store.setStatusClass('error')
+      store.setErrorMessage(error instanceof Error ? error.message : String(error))
+      store.setStatusMessage('⚠️ 翻译连接中断，请稍后重试。')
+    }
   } finally {
-    store.setIsLoading(false);
-    //isLoading.value = false;
+    if (activeTask === task) {
+      activeTask = null
+      store.setIsLoading(false)
+    }
   }
 }
 
 // 终止翻译任务
 const handleAbort = async () => {
-  if (abortController.value) {
-    console.log('终止翻译任务');
-
-    // 1. 调用后端取消API
-    if (currentTaskId.value) {
-      try {
-        await axios.post('http://localhost:8089/pdf/cancel_translate', {
-          task_id: currentTaskId.value
-        });
-        console.log('已发送取消请求到后端, task_id:', currentTaskId.value);
-      } catch (error) {
-        console.error('调用取消API失败:', error);
-      }
-    }
-
-    // 2. 中断前端的SSE连接
-    abortController.value.abort();
-    store.setStatusMessage('⏹️ 翻译已手动终止');
-    store.setStatusClass('error');
-    store.setAbortController(null);
-    store.setCurrentTaskId('');  // 清空task_id
-  }
+  const task = activeTask
+  if (!task) return
+  await stopActiveRequest()
+  store.setStatusMessage('⏹️ 翻译已手动终止')
+  store.setStatusClass('error')
 };
 const handleTermsSwitchChange = async (value: boolean) => {
   if (value) {

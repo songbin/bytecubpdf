@@ -1,49 +1,11 @@
 <template>
   <div class="history-container">
-    <!-- PDF 预览弹窗 -->
-    <n-modal
+    <!-- 单文件预览沿用 iframe，支持原文、单语译文和原生双语对照 -->
+    <PdfPreviewModal
       v-model:show="showPdfViewer"
-      preset="card"
-      :mask-closable="false"
-      style="width: 100vw; height: 100vh; max-width: 100%;"
-      :bordered="false"
-      :closable="false"
-      content-style="padding: 0;"
-    >
-      <template #header>
-        <div style="display: flex; justify-content: space-between; width: 100%; position: fixed; top: 0; left: 0; right: 0; background: white; z-index: 1000; padding: 10px 16px; border-bottom: 1px solid #eee;">
-          <span>PDF预览</span>
-          <n-button-group>
-            <n-button
-              tertiary
-              circle
-              @click="maximizeWindow"
-              aria-label="最大化窗口"
-              class="control-btn custom-btn"
-            >
-              <template #icon>
-                <n-icon style="font-size: 12px"><Maximize /></n-icon>
-              </template>
-            </n-button>
-            <n-button
-              circle
-              type="error"
-              @click="handleClosePdfViewer"
-              aria-label="关闭窗口"
-              class="control-btn close-btn"
-            >
-              <template #icon>
-                <n-icon style="font-size: 14px"><Close /></n-icon>
-              </template>
-            </n-button>
-          </n-button-group>
-        </div>
-      </template>
-      <PdfViewer
-        :file-path="currentPdfPath"
-        style="width: 100%; height: 100%;"
-      />
-    </n-modal>
+      :documents="previewDocuments"
+      :initial-kind="previewKind"
+    />
 
     <!-- PDF 对比预览弹窗 -->
     <n-modal
@@ -102,7 +64,7 @@
     <template #icon>
       <n-icon><Folder/></n-icon>
     </template>
-    源文件目录
+    {{ t('pdfts.history.directories.source') }}
   </n-button>
   <n-button 
     size="small" 
@@ -113,7 +75,7 @@
     <template #icon>
       <n-icon><Folder/></n-icon>
     </template>
-    翻译目录
+    {{ t('pdfts.history.directories.translate') }}
   </n-button>
 </n-flex>
     <!-- 数据表格 -->
@@ -122,7 +84,10 @@
       :data="data"
       :loading="isLoading"
       :max-height="400"
-      :scroll-x="950"
+      :scroll-x="1010"
+      :row-key="rowKey"
+      :row-class-name="rowClassName"
+      :row-props="rowProps"
       virtual-scroll
       remote
     />
@@ -144,17 +109,20 @@
 </template>
 
 <script lang="ts" setup>
-import { ref, reactive, onMounted, h } from 'vue';
+import { ref, reactive, onMounted, onBeforeUnmount, h, nextTick } from 'vue';
+import { useRoute } from 'vue-router';
+import { useI18n } from 'vue-i18n';
 import { Folder } from '@vicons/carbon';
-import { NDataTable, NFlex, NPagination, NSpace, useDialog,NButton, NTooltip, NModal, NIcon, NButtonGroup, useMessage, NText, NTag, NList, NListItem, NScrollbar, NEmpty, NCard } from 'naive-ui';
+import { NDataTable, NFlex, NPagination, NSpace, useDialog,NButton, NTooltip, NModal, useMessage, NText, NList, NListItem, NScrollbar, NEmpty, NCard } from 'naive-ui';
 import { TranslateHistory } from '@/renderer/model/translate/TranslateHistory';
 import { TranslateHistoryManager } from '@/renderer/service/manager/TranslateHistoryManager';
-import PdfViewer from './PdfViewer.vue';
+import PdfPreviewModal from './PdfPreviewModal.vue';
 import PdfCompareViewer from './PdfCompareViewer.vue';
-import { Maximize, Close } from '@vicons/carbon';
 import HelpFloatButton from '@/renderer/components/common/HelpFloatButton.vue'
 const historyManager = new TranslateHistoryManager();
 const dialog = useDialog()
+const route = useRoute()
+const { t } = useI18n()
 defineOptions({
   name: 'TranslateHistory'
 })
@@ -165,17 +133,16 @@ import { TableColumn } from 'naive-ui/es/data-table/src/interface';
 // 修改 columns 定义
 const columns: TableColumn<TranslateHistory>[] = [
   {
-    title: '文件',
+    title: t('pdfts.history.columns.file'),
     key: 'sourceFile',
-    ellipsis: true,
-    width: 120,
+    width: 150,
     render: (row: TranslateHistory) =>
       h(
         NTooltip,
-        { trigger: 'hover' },
+        { trigger: 'hover', style: 'max-width: 340px; word-break: break-all;' },
         {
           default: () => row.sourceFile,
-          trigger: () => h('span', { style: 'width: 100%' }, row.sourceFile),
+          trigger: () => h('span', { style: 'display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500;' }, row.sourceFile),
         }
       ),
   },
@@ -266,9 +233,9 @@ const columns: TableColumn<TranslateHistory>[] = [
   },
 
   {
-    title: '操作',
+    title: t('pdfts.history.columns.actions'),
     key: 'actions',
-    width: 200,
+    width: 330,
     fixed: 'right',
     render(row: TranslateHistory) {
       return h(NSpace, { justify: 'start', size: 'small' }, () => [
@@ -280,7 +247,7 @@ const columns: TableColumn<TranslateHistory>[] = [
             text: true,
             onClick: () => handleViewSource(row.sourceFile),
           },
-          () => '看源'
+          () => t('pdfts.history.actions.source')
         ),
         h(
           NButton,
@@ -290,7 +257,7 @@ const columns: TableColumn<TranslateHistory>[] = [
             text: true,
             onClick: () => handleViewTarget(row.targetFile),
           },
-          () => '看译'
+          () => t('pdfts.history.actions.mono')
         ),
         row.ext2 ? h(
           NButton,
@@ -298,9 +265,9 @@ const columns: TableColumn<TranslateHistory>[] = [
             size: 'small',
             type: 'success',
             text: true,
-            onClick: () => handleViewTarget(row.ext2!),
+            onClick: () => handleViewTarget(row.ext2!, 'dual'),
           },
-          () => '原生对照'
+          () => t('pdfts.history.actions.dual')
         ) : null,
         h(
           NButton,
@@ -310,7 +277,7 @@ const columns: TableColumn<TranslateHistory>[] = [
             text: true,
             onClick: () => handleCompare(row.sourceFile, row.targetFile),
           },
-          () => '对比'
+          () => t('pdfts.history.actions.compare')
         ),
         h(
           NButton,
@@ -320,7 +287,7 @@ const columns: TableColumn<TranslateHistory>[] = [
             text: true,
             onClick: () => handleDelete(row.id),
           },
-          () => '删除'
+          () => t('pdfts.history.actions.delete')
         ),
       ]);
     },
@@ -341,22 +308,65 @@ const pagination = reactive({
 
 // 计算总页数
 const totalPages = ref(0);
+const highlightedId = ref<number | null>(null);
+const locator = /^\d+$/.test(String(route.query.historyId ?? '')) ? Number(route.query.historyId) : null;
+let locatorConsumed = false;
+let destroyed = false;
+let historyRequest = 0;
+let highlightTimer: number | null = null;
+
+const rowKey = (row: TranslateHistory) => String(row.id);
+const rowClassName = (row: TranslateHistory) =>
+  row.id != null && row.id === highlightedId.value ? 'is-recent-result' : '';
+const rowProps = (row: TranslateHistory) => row.id != null && row.id === highlightedId.value
+  ? { 'data-located-history': String(row.id) } : {};
+const showLocatedRow = async (id: number) => {
+  await nextTick();
+  if (destroyed) return;
+  document.querySelector(`[data-located-history="${id}"]`)?.scrollIntoView({ block: 'nearest' });
+  if (highlightTimer !== null) window.clearTimeout(highlightTimer);
+  highlightTimer = window.setTimeout(() => { highlightedId.value = null }, 15000);
+};
 
 // 加载数据
 const loadData = async () => {
+  const request = ++historyRequest;
   try {
     isLoading.value = true;
-    const [historyData, totalCount] = await Promise.all([
-      historyManager.getPage(pagination.page, pagination.pageSize),
-      historyManager.getTotalCount(),
-    ]);
+    let historyData: TranslateHistory[];
+    let totalCount: number;
+    if (locator !== null && !locatorConsumed) {
+      locatorConsumed = true;
+      const location = await historyManager.getRecordPage(locator, pagination.pageSize);
+      if (request !== historyRequest || destroyed) return;
+      pagination.page = location ?? 1;
+      [historyData, totalCount] = await Promise.all([
+        historyManager.getPage(pagination.page, pagination.pageSize),
+        historyManager.getTotalCount(),
+      ]);
+      if (request !== historyRequest || destroyed) return;
+      if (historyData.some(row => row.id === locator)) {
+        highlightedId.value = locator;
+      } else {
+        message.warning(t('pdfts.history.notFound'));
+      }
+    } else {
+      [historyData, totalCount] = await Promise.all([
+        historyManager.getPage(pagination.page, pagination.pageSize),
+        historyManager.getTotalCount(),
+      ]);
+    }
+    if (request !== historyRequest || destroyed) return;
     data.value = historyData;
+    if (historyData.some(row => row.id === locator && row.id === highlightedId.value)) void showLocatedRow(locator!);
     total.value = totalCount;
     totalPages.value = Math.ceil(totalCount / pagination.pageSize);
   } catch (error) {
+    if (request !== historyRequest || destroyed) return;
     console.error('加载历史记录失败:', error);
+    message.error(t('pdfts.history.loadFailed'));
   } finally {
-    isLoading.value = false;
+    if (request === historyRequest && !destroyed) isLoading.value = false;
   }
 };
 
@@ -373,14 +383,18 @@ const handlePageSizeChange = (newSize: number) => {
   loadData();
 };
 
-onMounted(() => {
-  loadData();
+onMounted(() => { void loadData(); });
+onBeforeUnmount(() => {
+  destroyed = true;
+  historyRequest += 1;
+  if (highlightTimer !== null) window.clearTimeout(highlightTimer);
 });
 
 // PDF 预览相关逻辑
 const message = useMessage();
 const showPdfViewer = ref(false);
-const currentPdfPath = ref('');
+const previewKind = ref<'source' | 'mono' | 'dual'>('mono');
+const previewDocuments = ref<Array<{ kind: 'source' | 'mono' | 'dual'; fileName: string }>>([]);
 
 // 错误详情对话框相关
 const showErrorDialog = ref(false);
@@ -396,34 +410,18 @@ const handleViewErrors = (errorsJson: string) => {
   }
 };
 
-const handleViewSource = async (path: string) => {
-  try {
-    const uploadDir = await (window as any).window.electronAPI?.getUploadDirPath();
-    if (!uploadDir) throw new Error('无法获取上传目录路径');
-    const fullPath = await (window as any).window.electronAPI?.pathJoin(uploadDir, path);
-    // const fullPath = `${uploadDir}\\${path}`;
-    currentPdfPath.value = fullPath;
-    showPdfViewer.value = true;
-  } catch (error) {
-    message.error(`打开源文件失败: ${error instanceof Error ? error.message : String(error)}`);
-  }
+const handleViewSource = (path: string) => {
+  if (!path) return;
+  previewKind.value = 'mono';
+  previewDocuments.value = [{ kind: 'source', fileName: path }];
+  showPdfViewer.value = true;
 };
 
-const handleViewTarget = async (path: string) => {
-  try {
-    const uploadDir = await window.electronAPI?.getTranslateDirPath();
-    if (!uploadDir) throw new Error('无法获取上传目录路径');
-    const fullPath = await window.electronAPI?.pathJoin(uploadDir, path);
-    currentPdfPath.value = fullPath;
-    showPdfViewer.value = true;
-  } catch (error) {
-    message.error(`打开目标文件失败: ${error instanceof Error ? error.message : String(error)}`);
-  }
-};
-
-const handleClosePdfViewer = () => {
-  showPdfViewer.value = false;
-  currentPdfPath.value = '';
+const handleViewTarget = (path: string, kind: 'mono' | 'dual' = 'mono') => {
+  if (!path) return;
+  previewKind.value = kind;
+  previewDocuments.value = [{ kind, fileName: path }];
+  showPdfViewer.value = true;
 };
 
 // PDF 对比相关逻辑
@@ -543,6 +541,10 @@ const handleOpenTranslateDir = async () => {
   margin-top: 20px;
   padding: 10px 0;
 }
+:deep(.n-data-table-tr.is-recent-result > td) {
+  background-color: #edf8f1 !important;
+}
+
 .n-card {
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
 }

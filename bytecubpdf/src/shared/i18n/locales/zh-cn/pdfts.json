@@ -26,6 +26,39 @@
       "es": "西班牙语",
       "it": "意大利语"
     },
+    "results": {
+      "generatedOne": "翻译完成，已生成 1 份 PDF",
+      "generatedTwo": "翻译完成，已生成 2 份 PDF",
+      "readyOne": "单语译文已准备好，可直接在当前页预览。",
+      "readyTwo": "译文和双语对照版均已准备好，可直接在当前页预览。",
+      "elapsedBefore": "本次耗时",
+      "elapsedAfter": "秒",
+      "previewActions": "预览翻译结果",
+      "previewDual": "预览双语对照 PDF",
+      "previewMono": "预览单语译文 PDF",
+      "dualDescription": "原文与译文合在同一份 PDF 中",
+      "monoDescription": "仅包含翻译后的目标语言",
+      "dualMissing": "本次未能生成双语对照版，仍可预览已有的单语译文。",
+      "historySaving": "正在保存翻译历史…",
+      "historySavedHint": "也可以到「翻译历史」再次查看本次结果。",
+      "viewHistory": "查看翻译历史",
+      "historySaveFailed": "翻译历史未保存；PDF 结果仍可预览。",
+      "retrySave": "重试保存",
+      "stillNotSaved": "翻译历史仍未保存，请稍后重试。PDF 结果仍然可以预览。"
+    },
+    "preview": {
+      "title": "PDF 预览",
+      "close": "关闭预览",
+      "maximize": "最大化窗口",
+      "restore": "还原窗口",
+      "versionTabs": "切换翻译版本",
+      "kinds": {
+        "dual": "双语对照",
+        "mono": "单语译文",
+        "source": "原始 PDF"
+      },
+      "unavailableTitle": "无法读取 PDF 路径"
+    },
     "tsform": {
       "sourceLang": "源语言",
       "targetLang": "目标语言",
@@ -45,5 +78,24 @@
         "stop": "终止"
       }
     }
+  },
+  "history": {
+    "columns": {
+      "file": "源文件",
+      "actions": "查看与操作"
+    },
+    "actions": {
+      "source": "看源",
+      "mono": "单语译文",
+      "dual": "双语对照",
+      "compare": "对比",
+      "delete": "删除"
+    },
+    "directories": {
+      "source": "源文件目录",
+      "translate": "翻译目录"
+    },
+    "notFound": "未找到本次翻译记录，可能已被删除。",
+    "loadFailed": "加载翻译历史失败，请稍后重试。"
   }
 }

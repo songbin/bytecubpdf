@@ -15,5 +15,5 @@ export function FileIpcSetup() {
       return false;
     }
   })
- 
+
 }

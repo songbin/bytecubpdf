@@ -27,7 +27,8 @@
 </template>
 
 <script lang="ts" setup>
-import { ref, shallowRef,type Component,nextTick,onMounted } from 'vue'
+import { ref, shallowRef,type Component,nextTick,onMounted,watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import type { DefineComponent } from 'vue'
 import { NLayout, NLayoutSider, NLayoutContent,NIcon } from 'naive-ui'
 import PdfTsLeftSide from '@/renderer/components/pdftranslate/PdfTsLeftSide.vue' 
@@ -56,11 +57,31 @@ const activeSettingsKey = ref<keyof typeof settingsComponents>('terms')
 const activeFunctionComponent = shallowRef(functionComponents[activeFunctionKey.value])
 const activeSettingsComponent = shallowRef(settingsComponents[activeSettingsKey.value])
 const activeTab = ref<'function' | 'settings'>('function')
+const route = useRoute()
+const router = useRouter()
+
+const syncPanelFromRoute = () => {
+  const panel = route.query.panel
+  if (typeof panel !== 'string') return
+  if (panel === 'history' && (activeTab.value !== 'function' || activeFunctionKey.value !== 'history')) {
+    activeTab.value = 'function'
+    activeFunctionKey.value = 'history'
+    activeFunctionComponent.value = functionComponents.history
+  }
+}
+watch(() => route.query.panel, syncPanelFromRoute, { immediate: true })
 
 const handleSidebarSelect = (key: string, type: 'function' | 'settings') => {
   activeTab.value = type // 新增这行来切换当前激活的标签页
-// 新增强制刷新组件逻辑
+  if (type === 'function' && key === 'history' && route.query.panel === 'history') {
+    // History is recreated on each visit, so remove only the already-consumed locator.
+    void router.replace({ name: 'PdfTranslate' })
+  } else if (typeof route.query.panel === 'string' && (type !== 'function' || key !== 'history')) {
+    void router.replace({ name: 'PdfTranslate' })
+  }
+// 切换组件；返回主页面或再次进入历史时重新创建对应视图。
 nextTick(() => {
+    if (type === 'function' && key !== 'history' && activeFunctionKey.value === key && activeFunctionComponent.value === functionComponents[key]) return
     if (type === 'function') {
       activeFunctionKey.value = key as keyof typeof functionComponents
       activeFunctionComponent.value = functionComponents[key as keyof typeof functionComponents]

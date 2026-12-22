@@ -23,6 +23,13 @@ class SqliteDbCore {
       if (!this.dbInstance) await this.openDatabase();
       return (window as any).window.electronAPI?.DbQuery(query, params) as Promise<T[]>;
   }
+  /** Execute a write and preserve SQLite's insert id / affected-row metadata over IPC. */
+  public static async executeRun(query: string, params: any[] = []): Promise<{ lastID?: number; changes?: number }> {
+    if (!this.dbInstance) await this.openDatabase();
+    const api = (window as any).window.electronAPI;
+    if (!api?.DbExecute) throw new Error('Database is unavailable');
+    return (await api.DbExecute(query, params)) ?? {};
+  }
   // 删除数据
   public static async deleteData(table: string, condition: string, params: any[] = []) {
     if (!this.dbInstance) await this.openDatabase();

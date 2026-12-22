@@ -7,7 +7,8 @@ declare global {
     electronAPI: {
       platform: NodeJS.Platform;
       minimizeWindow: () => Promise<void>;
-      maximizeWindow: () => Promise<void>;
+      maximizeWindow: () => Promise<boolean>;
+      isWindowMaximized: () => Promise<boolean>;
       closeWindow: () => Promise<void>;
       openDirectory: () => Promise<string | null>;
       openPath: (path: string) => Promise<boolean>;
@@ -17,7 +18,7 @@ declare global {
       DbInit: () => Promise<boolean>;
       DbClose: () => Promise<void>;
       DbQuery: (sql: string, params?: any[]) => Promise<any[]>;
-      DbExecute: (sql: string, params?: any[]) => Promise<void>;
+      DbExecute: (sql: string, params?: any[]) => Promise<{ lastID?: number; changes?: number } | void>;
       DbBeginTransaction: () => Promise<void>;
       DbCommit: () => Promise<void>;
       DbRollback: () => Promise<void>;

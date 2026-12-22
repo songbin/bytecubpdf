@@ -8,6 +8,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // 窗口操作
   minimizeWindow: () => ipcRenderer.invoke('minimize-window'),
   maximizeWindow: () => ipcRenderer.invoke('maximize-window'),
+  isWindowMaximized: () => ipcRenderer.invoke('is-window-maximized'),
   closeWindow: () => ipcRenderer.invoke('close-window'),
   
   // 文件对话框
