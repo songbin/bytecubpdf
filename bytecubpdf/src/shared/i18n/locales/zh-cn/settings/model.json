@@ -17,10 +17,10 @@
   "apiCheck":"检查",
   "checkDialog": {
     "title": "检查模型",
-    "description": "请选择一个文本模型进行连接测试",
-    "placeholder": "请选择文本模型",
+    "description": "请选择文本或多模态模型进行连接测试",
+    "placeholder": "请选择文本或多模态模型",
     "confirm": "开始检查",
-    "noTextModels": "当前平台没有可用的文本模型，请先添加文本模型"
+    "noCheckModels": "当前平台没有可用的文本或多模态模型，请先添加模型"
   },
   "apiKeyPlaceholder": {
     "default": "输入申请的平台密钥",

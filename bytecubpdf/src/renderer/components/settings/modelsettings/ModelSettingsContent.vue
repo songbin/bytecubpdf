@@ -197,7 +197,7 @@
             <n-text depth="3">{{ t('settings.model.checkDialog.description') }}</n-text>
             <n-select
                 v-model:value="selectedCheckModelId"
-                :options="textModelOptions"
+                :options="checkModelOptions"
                 :placeholder="t('settings.model.checkDialog.placeholder')"
                 :disabled="checkingApi"
                 filterable
@@ -256,7 +256,7 @@ import { Add, TrashCan, Edit } from '@vicons/carbon'
 import { useI18n } from 'vue-i18n'
 import { PROTOCOL_CAN_LLM, LLM_PROTOCOL } from '@/renderer/constants/appconfig'
 import { SettingLLMModel, SettingLLMPlatform, getTypeLabels } from '@/renderer/model/settings/SettingLLM'
-import { getTextModels } from '@/renderer/model/settings/ModelCheck'
+import { getCheckModels } from '@/renderer/model/settings/ModelCheck'
 import { LlmModelManager } from '@/renderer/service/manager/LlmModelManager'
 import { ChatService } from '@/renderer/service/chat/ChatService'
 
@@ -342,8 +342,8 @@ const isSiliconFlowFree = computed(() => {
     return formData.value.id === 'siliconflowfree_builtin'
 })
 
-const textModelOptions = computed(() => {
-    return getTextModels(models.value).map(model => ({
+const checkModelOptions = computed(() => {
+    return getCheckModels(models.value).map(model => ({
         label: model.name && model.name !== model.id ? `${model.name} (${model.id})` : model.id,
         value: model.id
     }))
@@ -536,8 +536,8 @@ async function handleSave(): Promise<boolean> {
 }
 
 function openCheckDialog() {
-    if (textModelOptions.value.length === 0) {
-        message.warning(t('settings.model.checkDialog.noTextModels'))
+    if (checkModelOptions.value.length === 0) {
+        message.warning(t('settings.model.checkDialog.noCheckModels'))
         return
     }
     selectedCheckModelId.value = null

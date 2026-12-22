@@ -16,10 +16,10 @@
   "apiCheck":"Check",
   "checkDialog": {
     "title": "Check Model",
-    "description": "Select a text model to test the connection",
-    "placeholder": "Select a text model",
+    "description": "Select a text or multimodal model to test the connection",
+    "placeholder": "Select a text or multimodal model",
     "confirm": "Start Check",
-    "noTextModels": "No text model is available on this platform. Please add a text model first."
+    "noCheckModels": "No text or multimodal model is available on this platform. Please add a model first."
   },
   "apiKeyPlaceholder": "Enter platform API key",
   "apiUrl": "API URL",

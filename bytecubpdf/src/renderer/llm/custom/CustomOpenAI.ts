@@ -5,6 +5,7 @@ import { LlmResModel } from "@/renderer/llm/model/LlmResModel";
 import { LlmRequestModel,LlmMessageList } from "@/renderer/llm/model/LlmRequestModel";
 import { LLM_PROTOCOL } from "@/renderer/constants/appconfig";
 import {calcMaxTokens, buildThinkingEnableQwen} from "@/renderer/service/chat/config/OpenAIModelsConfig";
+import { formatLlmErrorMessage } from "@/renderer/llm/core/LlmError";
 
 export class CustomOpenAI extends BaseLlmClient {
     private llm: OpenAI;
@@ -36,9 +37,10 @@ export class CustomOpenAI extends BaseLlmClient {
             });
             return LlmResModel.fromObject(response, LLM_PROTOCOL.openai);
         } catch (error) {
-            console.error("OpenAI API 错误详情:", (error as Error).message || String(error));
+            const message = formatLlmErrorMessage(error);
+            console.error("OpenAI API 错误详情:", message);
             console.error("完整错误对象:", error);
-            throw error;
+            throw new Error(message);
         }
     }
 
@@ -69,9 +71,10 @@ export class CustomOpenAI extends BaseLlmClient {
                     yield LlmResModel.fromObject(chunk, LLM_PROTOCOL.openai)
                 }
         }catch(error){
-            console.error("OpenAI API 错误详情:", (error as Error).message || String(error));
+            const message = formatLlmErrorMessage(error);
+            console.error("OpenAI API 错误详情:", message);
             console.error("完整错误对象:", error);
-            throw error;
+            throw new Error(message);
         }
        
     }

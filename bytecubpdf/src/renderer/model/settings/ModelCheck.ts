@@ -5,9 +5,10 @@ type CheckModelLike = {
     types?: ReadonlyArray<SettingLLMModel['types'][number]>
 }
 
-export function getTextModels<T extends CheckModelLike>(models: readonly T[]): T[] {
+export function getCheckModels<T extends CheckModelLike>(models: readonly T[]): T[] {
     return (models ?? []).filter(model =>
-        Array.isArray(model.types) && model.types.includes('text')
+        Array.isArray(model.types)
+        && (model.types.includes('text') || model.types.includes('multi'))
     )
 }
 

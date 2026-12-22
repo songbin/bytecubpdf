@@ -32,23 +32,18 @@ export async function initLlmModels(db: Database) {
     // 初始化模型数据 - 逐条检查并插入
     const models = [
         // 硅基免费平台模型
-        { id: 'deepseek-ai/DeepSeek-V3', platformId: 'siliconflowfree_builtin', name: 'DeepSeek-V3', type: '["text"]', pricingType: 'free' },
-        { id: 'zai-org/GLM-4', platformId: 'siliconflowfree_builtin', name: 'GLM-4', type: '["text"]', pricingType: 'free' },
+        // { id: 'deepseek-ai/DeepSeek-V3', platformId: 'siliconflowfree_builtin', name: 'DeepSeek-V3', type: '["text"]', pricingType: 'free' },
+        // { id: 'zai-org/GLM-4', platformId: 'siliconflowfree_builtin', name: 'GLM-4', type: '["text"]', pricingType: 'free' },
 
         // 智谱AI模型
-        { id: 'GLM-4-Flash', platformId: 'zhipu', name: 'GLM-4-Flash(免费)', type: '["text"]', pricingType: 'free' },
-        { id: 'GLM-4-Plus', platformId: 'zhipu', name: 'GLM-4-Plus', type: '["text"]', pricingType: 'charge' },
-         { id: 'GLM-4.5-Flash', platformId: 'zhipu', name: 'GLM-4.5-Flash(免费)', type: '["text"]', pricingType: 'free' },
-        { id: 'GLM-4.6', platformId: 'zhipu', name: 'GLM-4.6', type: '["text"]', pricingType: 'charge' },
-        { id: 'GLM-4.6V-Flash', platformId: 'zhipu', name: 'GLM-4.6V-Flash(免费)', type: '["vision"]', pricingType: 'free' },
-
+        { id: 'GLM-5.3-Flash', platformId: 'zhipu', name: 'GLM-5.3-Flash', type: '["text"]', pricingType: 'free' },
+ 
         // DeepSeek模型
-        { id: 'deepseek-chat', platformId: 'deepseek', name: 'deepseek-chat', type: '["text"]', pricingType: 'charge' },
+        { id: 'deepseek-flash', platformId: 'deepseek', name: 'deepseek-flash', type: '["multi"]', pricingType: 'charge' },
+        { id: 'deepseek-v4-pro', platformId: 'deepseek', name: 'deepseek-v4-pro', type: '["text"]', pricingType: 'charge' },
 
         // 硅基流动模型
-        { id: 'deepseek-ai/DeepSeek-V3.2', platformId: 'silicon', name: 'DeepSeek-V3.2', type: '["text"]', pricingType: 'charge' },
-        { id: 'zai-org/GLM-4.6', platformId: 'silicon', name: 'GLM-4.6', type: '["text"]', pricingType: 'charge' },
-        { id: 'MiniMaxAI/MiniMax-M2', platformId: 'silicon', name: 'MiniMax-M2', type: '["text"]', pricingType: 'charge' },
+        { id: 'deepseek-ai/DeepSeek-V4.1-Flash', platformId: 'silicon', name: 'DeepSeek-V4.1-Flash', type: '["multi"]', pricingType: 'charge' },
      
         // Ollama模型
         { id: 'qwen2.5:0.5b', platformId: 'ollama', name: 'qwen2.5:0.5b', type: '["text"]', pricingType: 'free' },
@@ -56,11 +51,10 @@ export async function initLlmModels(db: Database) {
         { id: 'llama3-8b', platformId: 'ollama', name: 'Llama3-8B', type: '["text"]', pricingType: 'free' },
     
         // 阿里百炼云模型
-        { id: 'qwen3-max', platformId: 'datascope', name: 'qwen3-max', type: '["text"]', pricingType: 'charge' },
+        { id: 'qwen3.8-flash', platformId: 'datascope', name: 'qwen3.8-flash', type: '["multi"]', pricingType: 'charge' },
         
         // openrouter模型
-        { id: 'xiaomi/mimo-v2-flash:free', platformId: 'openrouter', name: 'xiaomi/mimo-v2-flash:free', type: '["text"]', pricingType: 'free' },
-        { id: 'google/gemini-2.5-flash', platformId: 'openrouter', name: 'google/gemini-2.5-flash', type: '["text"]', pricingType: 'charge' },
+        { id: 'deepseek/deepseek-v4.1-flash-1214', platformId: 'openrouter', name: 'deepseek/deepseek-v4.1-flash-1214', type: '["multi"]', pricingType: 'free' },
        
     ];
     try {
