@@ -301,7 +301,9 @@ function createWindow(): void {
 
   // 窗口准备就绪后显示
   if (mainWindow) {
-    mainWindow.on('ready-to-show', () => {
+    // Electron 可能在首次绘制和开发工具打开后多次触发 ready-to-show；
+    // 同一个窗口只应负责拉起一次本地后端，避免重复服务争抢同一端口。
+    mainWindow.once('ready-to-show', () => {
       mainWindow?.show()
       console.log('[主窗口] 窗口已准备就绪并显示')
 
