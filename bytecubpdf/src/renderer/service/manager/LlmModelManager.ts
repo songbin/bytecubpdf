@@ -61,9 +61,10 @@ export class LlmModelManager {
         }));
     }
 
-    public async getVisonModelsByPlatform(platformId: string): Promise<SettingLLMModel[]> {
+    // 获取平台下可用于图像识别的模型（视觉模型或多模态模型）
+    public async getVisionAndMultiModelsByPlatform(platformId: string): Promise<SettingLLMModel[]> {
         const models = await SqliteDbCore.executeQuery(
-            `SELECT * FROM ${this.modelTable} WHERE platformId = ? AND types LIKE '%"vision"%'`,
+            `SELECT * FROM ${this.modelTable} WHERE platformId = ? AND (types LIKE '%"vision"%' OR types LIKE '%"multi"%')`,
             [platformId]
         ) as unknown[] || [];
         

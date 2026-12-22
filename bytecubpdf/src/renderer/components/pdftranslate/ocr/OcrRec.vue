@@ -281,7 +281,7 @@ const handleUploadError = ({ file, event }: { file: UploadFileInfo; event?: Prog
 
 // 平台选择变化处理
 const handlePlatformChange = async (platformId: string, setting_model: boolean = true) => {
-  const modelList = await llmManager.getVisonModelsByPlatform(platformId);
+  const modelList = await llmManager.getVisionAndMultiModelsByPlatform(platformId);
   models.value = modelList.map((m) => ({
     value: m.id,
     label: m.name,

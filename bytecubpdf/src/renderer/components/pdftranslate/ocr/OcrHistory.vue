@@ -133,11 +133,21 @@
           </n-button-group>
         </div>
       </template>
-      <PdfCompareViewer
-        :file-path-left="currentPdfLeft"
-        :file-path-right="currentPdfRight"
-        style="width: 100%; height: 100%;"
-      />
+      <div class="ocr-compare-container">
+        <div class="ocr-compare-pane">
+          <PdfViewer
+            :file-path="currentPdfLeft"
+            style="width: 100%; height: 100%;"
+          />
+        </div>
+        <div class="ocr-compare-pane">
+          <MarkdownViewer
+            :source="compareMdPath"
+            title="对比预览"
+            style="width: 100%; height: 100%;"
+          />
+        </div>
+      </div>
     </n-modal>
     <n-flex justify="end" style="margin-bottom: 12px" :size="8">
   <n-button 
@@ -221,7 +231,6 @@ import { h } from 'vue';
 import { TranslateHistory } from '@/renderer/model/translate/TranslateHistory';
 import { TranslateHistoryManager } from '@/renderer/service/manager/TranslateHistoryManager';
 import PdfViewer from '../PdfViewer.vue';
-import PdfCompareViewer from '../PdfCompareViewer.vue';
 import { Maximize, Close } from '@vicons/carbon';
 import MarkdownViewer from '@/renderer/components/pdftranslate/ocr/MarkdownView.vue'
 import HelpFloatButton from '@/renderer/components/common/HelpFloatButton.vue'
@@ -420,7 +429,7 @@ const showPdfViewer = ref(false);
 const showMdViewer = ref(false);
 const showCompareViewer = ref(false);
 const currentPdfLeft = ref('');
-const currentPdfRight = ref('');
+const compareMdPath = ref('');
 const currentPdfPath = ref('');
 const markdownSource = ref(''); // 用于存储 Markdown 内容
 const handleCompare = async (source: string | undefined, target: string | undefined, file_type:string| undefined) => {
@@ -440,7 +449,7 @@ const handleCompare = async (source: string | undefined, target: string | undefi
 
     if (!uploadDir || !resultDir) throw new Error('路径获取失败');
     currentPdfLeft.value = fullSourcePath;
-    currentPdfRight.value = fullTargetPath;
+    compareMdPath.value = fullTargetPath;
     showCompareViewer.value = true;
   } catch (error) {
     message.error(`打开对比失败: ${error instanceof Error ? error.message : String(error)}`);
@@ -450,7 +459,7 @@ const handleCompare = async (source: string | undefined, target: string | undefi
 const handleCloseCompareViewer = () => {
   showCompareViewer.value = false;
   currentPdfLeft.value = '';
-  currentPdfRight.value = '';
+  compareMdPath.value = '';
 };
 const handleViewSource = async (path: string| undefined, file_type:string| undefined) => {
   try {
@@ -618,6 +627,19 @@ const handleOpenMarkdownWordDir = async () => {
 .pagination-wrapper {
   margin-top: 20px;
   padding: 10px 0;
+}
+.ocr-compare-container {
+  display: flex;
+  gap: 8px;
+  width: 100%;
+  height: calc(100vh - 72px);
+  padding: 8px;
+  box-sizing: border-box;
+}
+.ocr-compare-pane {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
 }
 .n-card {
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
