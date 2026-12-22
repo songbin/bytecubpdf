@@ -30,6 +30,14 @@
                   size="small" />
               </n-form-item>
               <n-form-item :label="t('pdfts.main.tsform.model')" :show-feedback="false" :style="{ marginBottom: 0 }">
+                <n-tooltip trigger="hover">
+                  <template #trigger>
+                    <n-icon size="large">
+                      <HelpCircle />
+                    </n-icon>
+                  </template>
+                  扫描识别需要模型支持图像理解：仅视觉模型或多模态模型可正常识别，纯文本模型无法识别图片。
+                </n-tooltip>
                 <n-select v-model:value="formData.modelId" :options="models"
                   :placeholder="t('pdfts.main.tsform.modelPlaceholder')" filterable size="small" />
             </n-form-item>
@@ -113,6 +121,21 @@
               </div>
             </n-flex>
 
+            <!-- 识别完成结果卡片：与翻译页一致，可直接查看结果 -->
+            <n-flex justify="center" v-if="ocrResult">
+              <div class="ocr-result-card">
+                <n-flex align="center" :size="8">
+                  <n-icon color="#19be6b" :size="18">
+                    <CheckmarkCircle />
+                  </n-icon>
+                  <span>识别完成，共 {{ ocrResult.totalPages }} 页，耗时 {{ ocrResult.timeUsed }}s</span>
+                  <n-button size="small" type="primary" @click="handleViewOcrResult">
+                    查看结果
+                  </n-button>
+                </n-flex>
+              </div>
+            </n-flex>
+
               <!-- 新增日志显示区域 -->
             <n-flex justify="center">
             <div class="log-container">
@@ -121,10 +144,41 @@
                 </n-infinite-scroll>
             </div>
             </n-flex>
-          </n-flex>
-        </n-form>
-        <HelpFloatButton url="https://www.docfable.com/docs/usage/translatementor/ocr.html" />
-    </div>
+      </n-flex>
+    </n-form>
+    <n-modal
+      v-model:show="showResultViewer"
+      preset="card"
+      :mask-closable="false"
+      style="width: 100vw; height: 100vh; max-width: 100%;"
+      :bordered="false"
+      :closable="false"
+      content-style="padding: 0;"
+    >
+      <template #header>
+        <div style="display: flex; justify-content: space-between; width: 100%;">
+          <span>识别结果预览</span>
+          <n-button
+            circle
+            type="error"
+            @click="showResultViewer = false"
+            aria-label="关闭窗口"
+          >
+            <template #icon>
+              <n-icon style="font-size: 14px"><Close /></n-icon>
+            </template>
+          </n-button>
+        </div>
+      </template>
+      <MarkdownViewer
+        :source="ocrResultMdPath"
+        title="识别结果预览"
+        style="width: 100%; height: 100%;"
+      />
+    </n-modal>
+
+    <HelpFloatButton url="https://www.docfable.com/docs/usage/translatementor/ocr.html" />
+</div>
 </template>
 
 <script lang="ts" setup>
@@ -136,7 +190,9 @@ import HelpFloatButton from '@/renderer/components/common/HelpFloatButton.vue'
 import { useMessage, UploadFileInfo } from 'naive-ui';
 import { useRouter } from 'vue-router';
 import { NTooltip, NSwitch, NLog, NInfiniteScroll, useDialog, NInputNumber, NFlex, NForm, NFormItem, NButton, NSelect, NProgress } from 'naive-ui';
-import { CheckmarkCircle, HelpCircle } from '@vicons/ionicons5';
+import { CheckmarkCircle, HelpCircle, Close } from '@vicons/ionicons5';
+import { NModal } from 'naive-ui';
+import MarkdownViewer from '@/renderer/components/pdftranslate/ocr/MarkdownView.vue'
 import { ref, onMounted, watch, nextTick } from 'vue';
 import { LlmModelManager } from '@/renderer/service/manager/LlmModelManager';
 import OcrRecIndexDb from '@/renderer/service/indexdb/OcrRecIndexDb';
@@ -168,6 +224,23 @@ const progressPercentage = ref(0);
 const statusMessage = ref('');
 const abortController = ref<AbortController | null>(null);
 const statusClass = ref('');
+
+// 识别完成结果（当前页面直接查看）
+const ocrResult = ref<{ mdFile: string; totalPages: number; timeUsed: number } | null>(null);
+const showResultViewer = ref(false);
+const ocrResultMdPath = ref('');
+
+const handleViewOcrResult = async () => {
+  try {
+    if (!ocrResult.value?.mdFile) throw new Error('结果文件不存在');
+    const resultDir = await (window as any).window.electronAPI?.getUploadOcrResultMdPath();
+    if (!resultDir) throw new Error('无法获取markdown目录路径');
+    ocrResultMdPath.value = await (window as any).window.electronAPI?.pathJoin(resultDir, ocrResult.value.mdFile);
+    showResultViewer.value = true;
+  } catch (error) {
+    message.error(`打开识别结果失败: ${error instanceof Error ? error.message : String(error)}`);
+  }
+};
 
 const initLogListener = () => {
   try {
@@ -374,6 +447,7 @@ const handleConvert = async () => {
   statusMessage.value = '转化中...';
   statusClass.value = 'processing';
   progressPercentage.value = 0;
+  ocrResult.value = null;
   abortController.value = new AbortController();
   const startTime = ref<number>(Date.now()); 
   // 开始转化
@@ -439,6 +513,13 @@ const handleConvert = async () => {
           formatHistoryParams(result).then(history => {
             historyManager.createHistory(history);
           });
+          if (md_file_path) {
+            ocrResult.value = {
+              mdFile: md_file_path,
+              totalPages: total_pages || 0,
+              timeUsed: serverTimeUsed
+            };
+          }
         }
         
       },
@@ -504,7 +585,12 @@ const handleAbort = () => {
     statusClass.value = 'error';
   }
 }
- 
+
+// 关闭结果预览时清空路径
+watch(showResultViewer, (show) => {
+  if (!show) ocrResultMdPath.value = '';
+});
+
 </script>
 
 <style scoped>
@@ -538,5 +624,15 @@ const handleAbort = () => {
   border: 1px solid #d9d9d9;
   border-radius: 4px;
   overflow: auto;
+}
+.ocr-result-card {
+  width: 100%;
+  box-sizing: border-box;
+  border: 1px solid #b7dfc5;
+  border-radius: 10px;
+  background: #f5fbf7;
+  padding: 10px 14px;
+  display: flex;
+  justify-content: center;
 }
 </style>
