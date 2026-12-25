@@ -41,6 +41,7 @@
       </template>
       <PdfViewer
         :file-path="currentPdfPath"
+        :kind="viewingSourceIsImage ? 'image' : 'pdf'"
         style="width: 100%; height: 100%;"
       />
 
@@ -88,6 +89,7 @@
     
        <MarkdownViewer
         :source="markdownSource"
+        :history-id="markdownHistoryId"
         title="文档预览"
       />
       
@@ -137,12 +139,14 @@
         <div class="ocr-compare-pane">
           <PdfViewer
             :file-path="currentPdfLeft"
+            :kind="row?.ext2 === 'image' ? 'image' : 'pdf'"
             style="width: 100%; height: 100%;"
           />
         </div>
         <div class="ocr-compare-pane">
           <MarkdownViewer
             :source="compareMdPath"
+            :history-id="markdownHistoryId"
             title="对比预览"
             style="width: 100%; height: 100%;"
           />
@@ -224,10 +228,11 @@
 </template>
 
 <script lang="ts" setup>
-import { ref, reactive, onMounted } from 'vue';
+import { ref, reactive, onMounted, onBeforeUnmount } from 'vue';
 import { Folder } from '@vicons/carbon';
 import { NDataTable, NFlex, NPagination, useDialog, NSpace, NButton, NTooltip, NModal, NIcon, NButtonGroup, useMessage } from 'naive-ui';
 import { h } from 'vue';
+import { useI18n } from 'vue-i18n';
 import { TranslateHistory } from '@/renderer/model/translate/TranslateHistory';
 import { TranslateHistoryManager } from '@/renderer/service/manager/TranslateHistoryManager';
 import PdfViewer from '../PdfViewer.vue';
@@ -237,6 +242,8 @@ import HelpFloatButton from '@/renderer/components/common/HelpFloatButton.vue'
 
 const historyManager = new TranslateHistoryManager();
 const dialog = useDialog()
+const { t } = useI18n()
+const deleteRemoveSource = ref(true); // 新记录默认勾选“同时清理应用内原件副本”
 defineOptions({
   name: 'OcrHistory'
 
@@ -324,7 +331,7 @@ const columns: TableColumn<TranslateHistory>[] = [
             size: 'small',
             type: 'primary',
             text: true,
-            onClick: () => handleViewSource(row.sourceFile, row.ext2),
+            onClick: () => handleViewSource(row.sourceFile, row.ext2, row),
           },
           () => '看源'
         ),
@@ -334,7 +341,7 @@ const columns: TableColumn<TranslateHistory>[] = [
             size: 'small',
             type: 'success',
             text: true,
-            onClick: () => handleViewMarkdownTarget(row.ext4),
+            onClick: () => handleViewMarkdownTarget(row.ext4, row),
           },
           () => '看MD'
         ),
@@ -344,7 +351,7 @@ const columns: TableColumn<TranslateHistory>[] = [
             size: 'small',
             type: 'success',
             text: true,
-            onClick: () => handleCompare(row.sourceFile, row.ext4, row.ext2),
+            onClick: () => handleCompare(row.sourceFile, row.ext4, row.ext2, row),
           },
           () => '对比'
         ),
@@ -354,7 +361,7 @@ const columns: TableColumn<TranslateHistory>[] = [
             size: 'small',
             type: 'success',
             text: true,
-            onClick: () => handleViewWordTarget(row.ext3),
+            onClick: () => handleViewWordTarget(row.ext3, row),
           },
           () => '导出word'
         ),
@@ -421,6 +428,17 @@ const handlePageSizeChange = (newSize: number) => {
 
 onMounted(() => {
   loadData();
+  // 多窗口协同：其它窗口删除后刷新当前列表
+  try {
+    offDocDeleted = window.electronAPI?.onDocDeleted(() => { void loadData(); });
+    offDocCommitted = window.electronAPI?.onDocCommitted((payload) => {
+      if (payload?.business === 'ocr') void loadData();
+    });
+  } catch { /* 事件监听失败不影响主流程 */ }
+});
+onBeforeUnmount(() => {
+  offDocDeleted?.();
+  offDocCommitted?.();
 });
 
 // PDF 预览相关逻辑
@@ -429,27 +447,44 @@ const showPdfViewer = ref(false);
 const showMdViewer = ref(false);
 const showCompareViewer = ref(false);
 const currentPdfLeft = ref('');
+const currentPdfRight = ref('');
 const compareMdPath = ref('');
 const currentPdfPath = ref('');
-const markdownSource = ref(''); // 用于存储 Markdown 内容
-const handleCompare = async (source: string | undefined, target: string | undefined, file_type:string| undefined) => {
+const markdownSource = ref(''); // 用于存储 Markdown 内容（绝对路径或 doc: 键）
+const markdownHistoryId = ref(0);
+const viewingSourceIsImage = ref(false);
+let offDocDeleted: (() => void) | undefined;
+let offDocCommitted: (() => void) | undefined;
+const handleCompare = async (source: string | undefined, target: string | undefined, file_type:string| undefined, row?: TranslateHistory) => {
+  void source; void target;
   try {
-    
-    let uploadDir = await (window as any).window.electronAPI?.getUploadDirPath();
-    if(file_type == 'pdf'){
-      uploadDir = await (window as any).window.electronAPI?.getUploadDirPath();
-    }else if (file_type == 'image'){
-      uploadDir = await (window as any).window.electronAPI?.getUploadOcrImagePath();
+    // 新记录：两侧都经主进程按资产身份解析，不拼接历史字符串
+    if (row?.id != null) {
+      const [left, right] = await Promise.all([
+        window.electronAPI?.docReadRecord({ historyId: row.id, kind: 'source' }),
+        window.electronAPI?.docReadRecord({ historyId: row.id, kind: 'md' }),
+      ]);
+      if (left?.path && right?.path) {
+        currentPdfLeft.value = left.path;
+        viewingSourceIsImage.value = file_type === 'image';
+        // 右栏 Markdown 经 historyId 受控读取，不依赖全局内存映射
+        markdownHistoryId.value = row.id;
+        currentPdfRight.value = right.path;
+        compareMdPath.value = '';
+        showCompareViewer.value = true;
+        return;
+      }
     }
-    const fullSourcePath = await (window as any).window.electronAPI?.pathJoin(uploadDir, source);
-    
-    const resultDir = await (window as any).window.electronAPI?.getUploadOcrResultMdPath();
-    if (!resultDir) throw new Error('无法获取markdown目录路径');
-    const fullTargetPath = await (window as any).window.electronAPI?.pathJoin(resultDir, target);
-
-    if (!uploadDir || !resultDir) throw new Error('路径获取失败');
-    currentPdfLeft.value = fullSourcePath;
-    compareMdPath.value = fullTargetPath;
+    const fullSourcePath = row?.id != null ? await window.electronAPI?.docReadRecord({ historyId: row.id, kind: 'source' }) : undefined;
+    const fullTargetPath = row?.id != null ? await window.electronAPI?.docReadRecord({ historyId: row.id, kind: 'md' }) : undefined;
+    if (!fullSourcePath?.path || !fullTargetPath?.path) {
+      message.warning('对比所需的原件或 Markdown 不存在、已缺失，或不是受控文档');
+      return;
+    }
+    currentPdfLeft.value = fullSourcePath.path;
+    currentPdfRight.value = fullTargetPath.path;
+    markdownHistoryId.value = row!.id!;
+    compareMdPath.value = '';
     showCompareViewer.value = true;
   } catch (error) {
     message.error(`打开对比失败: ${error instanceof Error ? error.message : String(error)}`);
@@ -459,24 +494,23 @@ const handleCompare = async (source: string | undefined, target: string | undefi
 const handleCloseCompareViewer = () => {
   showCompareViewer.value = false;
   currentPdfLeft.value = '';
+  currentPdfRight.value = '';
   compareMdPath.value = '';
+  markdownHistoryId.value = 0;
 };
-const handleViewSource = async (path: string| undefined, file_type:string| undefined) => {
+const handleViewSource = async (path: string| undefined, file_type:string| undefined, row?: TranslateHistory) => {
+  void path;
   try {
-   
-    let uploadDir = await (window as any).window.electronAPI?.getUploadDirPath();
-    if(file_type == 'pdf'){
-      uploadDir = await (window as any).window.electronAPI?.getUploadDirPath();
-    }else if (file_type == 'image'){
-      uploadDir = await (window as any).window.electronAPI?.getUploadOcrImagePath();
+    if (row?.id != null) {
+      const result = await window.electronAPI?.docReadRecord({ historyId: row.id, kind: 'source' });
+      if (result?.path) {
+        currentPdfPath.value = result.path;
+        viewingSourceIsImage.value = file_type === 'image';
+        showPdfViewer.value = true;
+        return;
+      }
     }
-    
-    if (!uploadDir) throw new Error('无法获取上传目录路径');
-    const fullPath = await (window as any).window.electronAPI?.pathJoin(uploadDir, path);
-    // const fullPath = `${uploadDir}\\${path}`;
-    currentPdfPath.value = fullPath;
-    
-    showPdfViewer.value = true;
+    message.warning('源文件不存在、已缺失，或不是受控的文档记录');
     
   } catch (error) {
     message.error(`打开源文件失败: ${error instanceof Error ? error.message : String(error)}`);
@@ -485,80 +519,117 @@ const handleViewSource = async (path: string| undefined, file_type:string| undef
 const handleSourceCloseViewer = () => {
     showPdfViewer.value = false;
     currentPdfPath.value = '';
+    viewingSourceIsImage.value = false;
 };
-const handleDelete = async (id: number|undefined) => {
+const handleDelete = (id: number|undefined) => {
+  if (!id) {
+    message.error('记录不存在');
+    return;
+  }
+  deleteRemoveSource.value = true;
   dialog.warning({
-      title: '确认删除',
-      content: '确认删除记录以及对应文件？',
-      positiveText: '确认',
-      negativeText: '取消',
-      onPositiveClick: async () => {
-        await fileDelete(id);
-      }
-    })
+    title: '确认删除',
+    content: () => h('div', [
+      h('div', { style: 'margin-bottom: 8px;' }, '确认删除记录以及对应文件？'),
+      h(
+        'label',
+        { style: 'display:flex; align-items:center; gap: 8px; cursor: pointer;' },
+        [
+          h('input', {
+            type: 'checkbox',
+            checked: deleteRemoveSource.value,
+            onChange: (e: Event) => {
+              deleteRemoveSource.value = (e.target as HTMLInputElement).checked;
+            },
+          }),
+          h('span', '同时清理应用内原件副本（仅当无其它记录或任务引用时才会删除）'),
+        ],
+      ),
+    ]),
+    positiveText: '确认',
+    negativeText: '取消',
+    onPositiveClick: async () => {
+      await fileDelete(id, deleteRemoveSource.value);
+    }
+  })
 }
-const fileDelete = async (id: number|undefined) => {
+const fileDelete = async (id: number|undefined, removeSource: boolean) => {
   if (!id) return;
   try {
-    const history = await historyManager.queryHistory(id);
-    if (!history) throw new Error('记录不存在');
-    const fileType = history.ext2;
-    const sourceFile = history.sourceFile;
-    const docxFile = history.ext3;//DOCX
-    const mdFile = history.ext4;//md文件
-    const [pdfDir, wordDir, mdDir, imageDir] = await Promise.all([
-      window.electronAPI?.getUploadDirPath(),
-      window.electronAPI?.getUploadOcrResultDocxPath(),
-      window.electronAPI?.getUploadOcrResultMdPath(),
-      window.electronAPI?.getUploadOcrImagePath(),
-    ]);
-    if (!pdfDir || !wordDir || !mdDir || !imageDir) throw new Error('路径获取失败');
-    //三个文件，只要不为空 就删除文件
-    if (sourceFile) {
-      let uploadDir = pdfDir;
-      if(fileType == 'image'){
-        uploadDir = imageDir;
-      }else if(fileType == 'pdf'){
-        uploadDir = pdfDir;
-      }
-      const sourcePath = await window.electronAPI?.pathJoin(uploadDir, sourceFile);
-      await window.electronAPI?.deleteFile(sourcePath);
+    const kind = await window.electronAPI?.docHistoryKind({ historyId: id });
+    let result;
+    if (kind === 'new') {
+      result = await window.electronAPI?.docDeleteHistory({ historyId: id, removeSource });
+    } else if (kind === 'legacy') {
+      result = await window.electronAPI?.docDeleteLegacyHistory({ historyId: id, removeSource });
+    } else if (kind === 'retry-original') {
+      const retried = await window.electronAPI?.docRetryPendingDeletion({ historyId: id });
+      if (!retried?.ok) throw new Error(retried?.error || '原件清理重试失败');
+      if (retried.done) message.success('原件副本已清理'); else message.warning('原件副本仍在受保护或路径暂不可清理，未删除其它文件');
+      loadData();
+      return;
+    } else {
+      message.warning('未找到该记录；如原件清理尚未完成，请重新打开历史页重试');
+      return;
     }
-    if (docxFile) {
-      const targetPath = await window.electronAPI?.pathJoin(wordDir, docxFile);
-      await window.electronAPI?.deleteFile(targetPath);
+    if (!result) throw new Error('删除失败');
+    if (result.warnings?.length) {
+      result.warnings.forEach(w => message.warning(w));
     }
-    if (mdFile) {
-      const nativePath = await window.electronAPI?.pathJoin(mdDir, mdFile);
-      await window.electronAPI?.deleteFile(nativePath);
+    if (!result.rowRemoved) {
+      message.warning(result.retryable ? '删除未完成（文件受保护），可稍后重试' : '记录不存在或删除失败');
+      return;
     }
-    await historyManager.deleteHistory(id);
+    if (result.retryable) {
+      message.warning('部分文件删除失败，可稍后重试');
+    } else if (removeSource && !result.sourceRemoved && ['remove-failed', 'failed', 'not-a-regular-file', 'symlink-refused', 'reparse-point-refused', 'path-outside-trusted-roots', 'path-unverifiable'].includes(result.sourceKeepReason)) {
+      message.warning('记录已删除，但原件副本未能清理，仍保留文件与登记；请检查原路径后再处理');
+    } else if (removeSource && !result.sourceRemoved && (/^(referenced-by-|blocked-by-)/.test(result.sourceKeepReason) || ['other-successful-history', 'blocked-by-task-running', 'blocked-by-task-adopting', 'blocked-by-task-cancelling', 'blocked-by-task-unknown'].includes(result.sourceKeepReason))) {
+      // 其它记录或任务仍引用时，原件按批准规则保留，不能宣称已连同原件清理。
+      message.success('记录及本任务文件已删除；原件副本仍被其它记录或任务引用而保留');
+    } else {
+      message.success('删除成功');
+    }
     loadData();
   } catch (error) {
     message.error(`删除失败: ${error instanceof Error ? error.message : String(error)}`);
   }
-   
 }
-const handleViewWordTarget = async (path: string| undefined) => {
+const handleViewWordTarget = async (path: string| undefined, row?: TranslateHistory) => {
+  void path;
   try {
-    const uploadDir = await window.electronAPI?.getUploadOcrResultDocxPath();
-    if (!uploadDir) throw new Error('无法获取word文档目录路径');
-    const fullPath = await (window as any).window.electronAPI?.pathJoin(uploadDir, path);
-    currentPdfPath.value = fullPath;
-    showPdfViewer.value = true;
+    let fullPath = '';
+    if (row?.id != null) {
+      const result = await window.electronAPI?.docReadRecord({ historyId: row.id, kind: 'docx' });
+      if (result?.path) fullPath = result.path;
+    }
+    if (!fullPath) {
+      message.warning('Word 文件不存在、已缺失，或不是受控的文档记录');
+      return;
+    }
+    // 仅按主进程解析的已登记输出打开，不接受渲染层拼接或任意外部路径。
+    const opened = await window.electronAPI?.docOpenRecord({ historyId: row!.id!, kind: 'docx' });
+    if (!opened?.ok) message.error(opened?.error || '打开 Word 文件失败');
   } catch (error) {
     message.error(`打开目标文件失败: ${error instanceof Error ? error.message : String(error)}`);
   }
 };
 
-const handleViewMarkdownTarget = async (path: string| undefined) => {
+const handleViewMarkdownTarget = async (path: string| undefined, row?: TranslateHistory) => {
+  void path;
   try {
-    const uploadDir = await (window as any).window.electronAPI?.getUploadOcrResultMdPath();
-    if (!uploadDir) throw new Error('无法获取markdown目录路径');
-    const fullPath = await (window as any).window.electronAPI?.pathJoin(uploadDir, path);
-    markdownSource.value = fullPath;
-     
-    showMdViewer.value = true;
+    const historyId = row?.id;
+    if (historyId != null) {
+      const result = await window.electronAPI?.docReadRecord({ historyId, kind: 'md' });
+      if (result?.path) {
+        // Markdown 经 historyId 受控读取（刷新/跨窗口可打开），不依赖全局内存映射
+        markdownHistoryId.value = historyId;
+        markdownSource.value = result.displayName || '';
+        showMdViewer.value = true;
+        return;
+      }
+    }
+    message.warning('MD 文件不存在、已缺失，或不是受控的文档记录');
   } catch (error) {
     message.error(`打开目标文件失败: ${error instanceof Error ? error.message : String(error)}`);
   }
@@ -567,6 +638,7 @@ const handleViewMarkdownTarget = async (path: string| undefined) => {
 const handleCloseMarkdownfViewer = () => {
   showMdViewer.value = false;
   markdownSource.value = '';
+  markdownHistoryId.value = 0;
 };
  
 // 最大化窗口

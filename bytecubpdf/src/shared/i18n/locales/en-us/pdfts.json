@@ -59,6 +59,15 @@
       },
       "unavailableTitle": "Unable to resolve the PDF path"
     },
+    "assets": {
+      "stageFailed": "Failed to stage the file, please retry",
+      "verifyFailed": "File verification failed, please select the file again",
+      "prepareFailed": "Failed to prepare the task",
+      "cancelledByUser": "Translation cancelled",
+      "ocrBusy": "Another OCR task is still running, please wait for it to finish",
+      "ocrUnknownBusy": "An OCR task with unknown status exists; please retry later to avoid backend cleanup conflicts",
+      "ocrSaveFailed": "OCR finished but saving the result failed, please retry later"
+    },
     "tsform": {
       "sourceLang": "Source Language",
       "targetLang": "Target Language",
@@ -96,6 +105,22 @@
       "translate": "Translation folder"
     },
     "notFound": "This translation record was not found. It may have been deleted.",
-    "loadFailed": "Could not load translation history. Please try again."
+    "loadFailed": "Could not load translation history. Please try again.",
+    "delete": {
+      "title": "Confirm deletion",
+      "content": "Delete this record and its output files?",
+      "removeSource": "Also clean the in-app original copy (only when no other record or task references it)",
+      "confirm": "Confirm",
+      "cancel": "Cancel",
+      "success": "Deleted",
+      "successWithOriginalKept": "Record and task files were deleted; the app copy of the original is still referenced by another record or task and was kept.",
+      "partialFailed": "Some files could not be deleted, please retry later"
+    },
+    "duplicate": {
+      "title": "This file was translated before",
+      "intro": "Successful history for the same original:",
+      "confirm": "Continue translating",
+      "cancel": "Cancel"
+    }
   }
 }

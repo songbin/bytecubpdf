@@ -34,7 +34,12 @@ export function usePdfTranslationResult(history: {
   const pending = new Map<number, PdfTaskIdentity>()
   // One attempt per task. A failed INSERT rolls back, so an explicit retry may
   // reuse the captured record; never write a new row for a task already saved.
-  const attempts = new Map<number, { record: TranslationHistoryRecord; promise: Promise<void> | null; saved: boolean }>()
+  const attempts = new Map<number, {
+    record: TranslationHistoryRecord
+    promise: Promise<void> | null
+    saved: boolean
+    saveFn: (record: TranslationHistoryRecord) => Promise<number>
+  }>()
 
   function begin(input: TranslationRequestContext): PdfTaskIdentity {
     for (const old of pending.values()) old.active = false
@@ -72,7 +77,18 @@ export function usePdfTranslationResult(history: {
     if (view.activeTaskId === taskId) invalidate()
   }
 
-  function finish(taskId: number, rawResult: unknown, elapsedSeconds: number, errors: readonly string[]): boolean {
+  /**
+   * `saver` lets the caller replace the default renderer history INSERT with the
+   * main-process commit (which is idempotent per task), keeping the existing
+   * save/retry feedback on TranslationResultCard untouched.
+   */
+  function finish(
+    taskId: number,
+    rawResult: unknown,
+    elapsedSeconds: number,
+    errors: readonly string[],
+    saver?: (record: TranslationHistoryRecord) => Promise<number>,
+  ): boolean {
     const task = pending.get(taskId)
     if (!task || !task.active || view.activeTaskId !== taskId) return false
     const output = resolveTranslationOutput(rawResult, task.context.expectedDual)
@@ -87,7 +103,12 @@ export function usePdfTranslationResult(history: {
     view.historyId = null
     try {
       const record = buildPdfHistoryRecord(task.context, output, [...errors], elapsedSeconds)
-      const attempt = { record, promise: null as Promise<void> | null, saved: false }
+      const attempt = {
+        record,
+        promise: null as Promise<void> | null,
+        saved: false,
+        saveFn: saver ?? ((record) => history.createHistory(record)),
+      }
       attempts.set(task.id, attempt)
       void save(task.id, attempt)
     } catch {
@@ -96,10 +117,15 @@ export function usePdfTranslationResult(history: {
     return true
   }
 
-  async function save(taskId: number, attempt: { record: TranslationHistoryRecord; promise: Promise<void> | null; saved: boolean }) {
+  async function save(taskId: number, attempt: {
+    record: TranslationHistoryRecord
+    promise: Promise<void> | null
+    saved: boolean
+    saveFn: (record: TranslationHistoryRecord) => Promise<number>
+  }) {
     if (attempt.saved) return
     if (!attempt.promise) {
-      attempt.promise = Promise.resolve().then(() => history.createHistory(attempt.record)).then(id => {
+      attempt.promise = Promise.resolve().then(() => attempt.saveFn(attempt.record)).then(id => {
         if (!Number.isSafeInteger(id) || id <= 0) throw new Error('Invalid history id')
         attempt.saved = true
         if (view.activeTaskId === taskId) {
@@ -117,12 +143,23 @@ export function usePdfTranslationResult(history: {
     await attempt.promise
   }
 
-  async function retrySave(): Promise<void> {
+  async function retrySave(): Promise<boolean> {
     const taskId = view.activeTaskId
     const attempt = taskId == null ? undefined : attempts.get(taskId)
-    if (!attempt || attempt.saved || view.historySave === 'saving') return
+    if (!attempt) return false
+    if (attempt.saved) return true
+    if (view.historySave === 'saving') return false
     view.historySave = 'saving'
     await save(taskId!, attempt)
+    return attempt.saved
+  }
+
+  async function waitForSave(taskId?: number): Promise<boolean> {
+    const id = taskId ?? view.activeTaskId
+    const attempt = id == null ? undefined : attempts.get(id)
+    if (!attempt) return false
+    if (attempt.promise) await attempt.promise
+    return attempt.saved
   }
 
   return {
@@ -132,6 +169,7 @@ export function usePdfTranslationResult(history: {
     cancel,
     finish,
     retrySave,
+    waitForSave,
     historyIdFor: (task?: PdfTaskIdentity) => {
       if (!task) return view.historySave === 'saved' ? view.historyId : null
       const id = attempts.get(task.id)?.saved && view.activeTaskId === task.id ? view.historyId : null

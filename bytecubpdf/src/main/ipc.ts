@@ -1,6 +1,7 @@
 import { ipcMain, dialog, BrowserWindow, shell, app } from 'electron'
 import sqlite3 from 'sqlite3'
 import path from 'path'
+import fs from 'fs'
 import { UpgradeService } from '@/shared/services/UpgradeService';
 import { spawn } from 'child_process'; 
 import { open, Database } from 'sqlite'
@@ -62,10 +63,26 @@ export function setupIPCHandlers() {
     return path.join(...paths)
   })
 // 添加打开文件夹路径的方法
-ipcMain.handle('openPath', async (_, path: string) => {
+ipcMain.handle('openPath', async (_, target: string) => {
   try {
-      await shell.openPath(path)
-      return true
+      if (typeof target !== 'string' || !target) return false
+      const resolved = path.resolve(target)
+      // 该通道只供界面的“打开文件夹/设置/日志”动作；文档打开走 doc:open-record。
+      const root = path.resolve(BuildPath.getRootDirFromConfig())
+      const storageRoot = path.resolve(BuildPath.getRootPath())
+      const initRoot = path.resolve(BuildPath.getInitPath())
+      const logDir = path.resolve(BuildPath.getLogDirPath())
+      const isWithin = (base: string) => resolved === base || resolved.startsWith(base + path.sep)
+      const allowedBases = [root, storageRoot, initRoot, logDir]
+      // Every interface caller of openPath passes a folder (settings/custom storage/upload/translated/logs).
+      // Resolve symlinks first and do not let a renderer redirect this channel to a documented file.
+      const real = await fs.promises.realpath(resolved).catch(() => null)
+      if (!real) return false
+      if (!allowedBases.some(base => real === base || real.startsWith(base + path.sep))) return false
+      const actual = await fs.promises.stat(real).catch(() => null)
+      if (!actual?.isDirectory()) return false
+      const failure = await shell.openPath(real)
+      return !failure
   } catch (error) {
       console.error('打开文件夹失败:', error)
       return false
@@ -239,18 +256,6 @@ ipcMain.handle('openPath', async (_, path: string) => {
     return BuildPath.getupload_ocr_result_docx_folderDirPath();
   });
 
-  //本地文件内容读取
-  ipcMain.handle('file:read', async (_, filePath: string) => {
-    try {
-      const fs = require('fs');
-      const data = fs.readFileSync(filePath, 'utf-8');
-      return data;  // 返回文件内容
-    }
-    catch (error) {
-      console.error('读取文件失败:', error);
-      return null;  // 返回null表示读取失败
-    }
-  });
 }
 //实现应用重启
 ipcMain.handle('app:restart', () => {
@@ -306,5 +311,4 @@ ipcMain.handle('verify-resource-path-downloads', async () => {
   // 检查模型文件是否存在于下载目录中,不做sha校验
   return await verifyModelFileExistDownloads();
 });
-
 

@@ -46,8 +46,8 @@ declare global {
       getUploadOcrResultDocxPath: () => Promise<string>; // 获取OCR结果docx路径
       
       openExternal: (url: string) => Promise<boolean>;
+      getPathForFile: (file: File) => string;
 
-      readFile: (filePath: string) => Promise<string | null>; // 新增读取文件内容的方法，返回文件内容或null表示失败
        // 插件日志接口
        getPluginLogs: () => Promise<string[]>; // 新增获取插件日志方法
 
@@ -67,8 +67,38 @@ declare global {
       
       verifyFileDownloads: () => Promise<FileDownloadItem[]>; // 新增验证文件下载方法
       verifyFilePathDownloads: () => Promise<FileDownloadItem[]>; // 新增验证文件下载方法 
-      //file ipc下的
-      deleteFile: (filePath: string) => Promise<boolean>; // 新增删除文件方法 
+      // 文档资产接口（主进程拥有文件生命周期）
+      docStage: (payload: { filePath: string; displayName: string; biz: 'pdf' | 'ocr' }) => Promise<{ ok: boolean; data?: { handle: string; md5: string; size: number }; error?: string }>;
+      docVerify: (payload: { handle: string; displayName: string; biz: 'pdf' | 'ocr' }) => Promise<{ ok: boolean; data?: { asset_uid: string; md5: string; byteSize: number }; error?: string }>;
+      docPrepare: (payload: { handle: string; assetUid?: string; displayName: string; biz: 'pdf' | 'ocr'; snapshot: unknown }) => Promise<{ ok: boolean; data?: { task_id: string; biz: 'pdf' | 'ocr'; asset_uid: string; backend_path: string; display_name: string }; error?: string }>;
+      docRunning: (payload: { taskId: string; backendTaskId: string }) => Promise<{ ok: boolean; error?: string }>;
+      docCancelling: (payload: { taskId: string }) => Promise<{ ok: boolean; error?: string }>;
+      docCancelled: (payload: { taskId: string }) => Promise<{ ok: boolean; error?: string }>;
+      docFailed: (payload: { taskId: string; error: string }) => Promise<{ ok: boolean; error?: string }>;
+      docUnknown: (payload: { taskId: string; error: string }) => Promise<{ ok: boolean; error?: string }>;
+      docReleaseUnsettled: (payload: { taskId: string; biz: 'ocr' | 'pdf'; explicitConfirmed: true }) => Promise<{ ok: boolean; data?: { released: boolean; previousState?: string }; error?: string }>;
+      docAdoptOutput: (payload: { task_id: string; kind: string; backend_name: string }) => Promise<{ ok: boolean; error?: string }>;
+      docCommitPdf: (payload: { taskId: string; history: Record<string, unknown> }) => Promise<{ ok: boolean; data?: { historyId: number; business: string; outputPaths: Array<{ kind: string; relative_path: string }> }; error?: string }>;
+      docCommitOcr: (payload: { taskId: string; history: Record<string, unknown> }) => Promise<{ ok: boolean; data?: { historyId: number; business: string; outputPaths: Array<{ kind: string; relative_path: string }> }; error?: string }>;
+      docDuplicateWarnings: (payload: { assetUid?: string; md5?: string; biz: 'pdf' | 'ocr' }) => Promise<{ ok: boolean; data?: { asset_uid: string; histories: Array<Record<string, unknown>> }; error?: string }>;
+      docHistoryKind: (payload: { historyId: number }) => Promise<'new' | 'legacy' | 'retry-original' | 'missing'>;
+      docRetryPendingDeletion: (payload: { historyId: number }) => Promise<{ ok: boolean; done: boolean; error?: string }>;
+      docOpenRecord: (payload: { historyId: number; kind: 'docx' }) => Promise<{ ok: boolean; error?: string }>;
+      docDiscardStaging: (payload: { handle: string }) => Promise<{ ok: boolean; removed: boolean; error?: string }>;
+      docReadRecord: (payload: { historyId: number; kind: string }) => Promise<{ path: string | null; displayName: string; missing: boolean }>;
+      docReadText: (payload: { historyId: number; kind: 'md' | 'docx' | 'pdf' }) => Promise<{ ok: boolean; text?: string; error?: string }>;
+      docReadOutput: (payload: { taskId: string; kind: string }) => Promise<{ path: string | null; displayName: string; missing: boolean }>;
+      docDeleteHistory: (payload: { historyId: number; removeSource: boolean }) => Promise<{ rowRemoved: boolean; outputsRemoved: number; outputsFailed: number; sourceRemoved: boolean; sourceKeepReason: string; retryable: boolean; warnings: string[] }>;
+      docDeleteLegacyHistory: (payload: { historyId: number; removeSource: boolean }) => Promise<{ rowRemoved: boolean; outputsRemoved: number; outputsFailed: number; sourceRemoved: boolean; sourceKeepReason: string; retryable: boolean; warnings: string[] }>;
+      docRestoreCandidate: (payload: { handle: string; biz: 'pdf' | 'ocr' }) => Promise<{ ok: boolean; data?: { restoreRequired: boolean; asset_uid?: string; display_name?: string; reason?: string }; error?: string }>;
+      docRestoreOriginal: (payload: { handle: string; assetUid: string; biz?: 'pdf' | 'ocr' }) => Promise<{ ok: boolean; data?: { asset_uid: string; relative_path: string; state: string }; error?: string }>;
+      docOriginalInfo: (payload: { assetUid: string }) => Promise<{ ok: boolean; data?: { missing: boolean; absolutePath: string; displayName: string }; error?: string }>;
+      docTaskExists: (payload: { taskId: string }) => Promise<boolean>;
+      docCleanupFinished: (payload: { taskId: string }) => Promise<{ ok: boolean; error?: string }>;
+      docUnsettledBizTasks: (payload: { biz: 'pdf' | 'ocr' }) => Promise<{ ok: boolean; data?: Array<{ task_id: string; state: string }>; error?: string }>;
+      onDocTaskReleased: (callback: (payload: { taskId: string; biz: 'ocr' | 'pdf' }) => void) => () => void;
+      onDocCommitted: (callback: (payload: { business: string; historyId: number }) => void) => () => void;
+      onDocDeleted: (callback: (payload: { historyId: number }) => void) => () => void;
     };
 }
 }

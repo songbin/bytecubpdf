@@ -112,17 +112,20 @@ const handleVisibility = (value: boolean) => {
   if (!value) close()
 }
 
+let loadSequence = 0
 async function loadPdf() {
+  const sequence = ++loadSequence
   iframeUrl.value = ''
   const doc = activeDocument.value
   if (!props.show || !doc) return
-  const root = await (doc.kind === 'source'
-    ? window.electronAPI?.getUploadDirPath()
-    : window.electronAPI?.getTranslateDirPath())
-  if (!root) return
-  const path = await window.electronAPI?.pathJoin(root, doc.fileName)
-  if (!path || !props.show || activeKind.value !== doc.kind || activeDocument.value?.fileName !== doc.fileName) return
-  iframeUrl.value = `file:///${path.replace(/\\/g, '/').split('/').map((segment, index) => index === 0 ? segment : encodeURIComponent(segment)).join('/')}`
+  const path = doc.fileName
+  // All entries come from main-process bounded resolution (new history or supported legacy storage names).
+  // Do not accept URI schemes, origin-relative paths, or synthesize absolute paths from renderer strings.
+  if (!/^(?:[A-Za-z]:[\\/]|\\\\[^\\/]+[\\/][^\\/]+[\\/])/.test(path)) return
+  const normalized = path.replace(/\\/g, '/')
+  if (normalized.split('/').some(segment => segment === '.' || segment === '..')) return
+  if (!props.show || sequence !== loadSequence || activeKind.value !== doc.kind || activeDocument.value?.fileName !== path) return
+  iframeUrl.value = `file:///${normalized.split('/').map((segment, index) => index === 0 ? segment : encodeURIComponent(segment)).join('/')}`
 }
 
 watch([() => props.show, activeKind, () => props.documents.map(doc => `${doc.kind}:${doc.fileName}`).join('\n')], () => {

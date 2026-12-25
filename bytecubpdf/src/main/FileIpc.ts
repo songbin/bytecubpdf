@@ -1,19 +1,8 @@
-import { ipcMain, BrowserWindow, shell, app } from 'electron'
-import fs from 'fs'
-import path from 'path'
-import  BuildPath  from '@/main/core/BuildPath'
-
+/**
+ * 任意路径删除通道已移除：文档类文件生命周期改由主进程 DocumentAssetService
+ * 按资产身份与引用租约决策（doc:delete-history / doc:delete-legacy-history）。
+ * 保留模块以便未来把可信的受限文件操作集中于此。
+ */
 export function FileIpcSetup() {
-
-  //删除指定路径文件，单个文件
-  ipcMain.handle('file:delete-file', async (event, filePath: string) => {
-    try {
-      await fs.promises.unlink(filePath);
-      return true;
-    } catch (error) {
-      console.error('删除文件失败:', error);
-      return false;
-    }
-  })
-
+  // 无任意路径文件操作
 }

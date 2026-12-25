@@ -1,0 +1,29 @@
+{
+  "compilerOptions": {
+    "target": "ES2021",
+    "module": "CommonJS",
+    "moduleResolution": "node",
+    "strict": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "forceConsistentCasingInFileNames": true,
+    "noEmit": false,
+    "declaration": false,
+    "sourceMap": false,
+    "rootDir": "..",
+    "outDir": ".build",
+    "types": ["node"]
+  },
+  "include": [
+    "../src/main/services/document/identity.ts",
+    "../src/main/services/document/taskState.ts",
+    "../src/main/services/document/referencePolicy.ts",
+    "../src/main/services/document/settingsSnapshot.ts",
+    "../src/main/services/document/transaction.ts",
+    "../src/main/services/document/FileSystem.ts",
+    "../src/main/services/document/DocumentAssetService.ts",
+    "../src/renderer/components/pdftranslate/ocr/ocrSave.ts",
+    "../src/renderer/components/pdftranslate/ocr/ocrRecovery.ts",
+    "./document-assets/*.test.ts"
+  ]
+}

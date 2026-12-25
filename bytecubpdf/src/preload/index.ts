@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from 'electron'
+import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import {LogLevel,FileDownloadItem,DownloadProgress} from '@/shared/constants/dfconstants'
 // 添加点击事件监听器防止事件冒泡问题
 // document.addEventListener('click', (e) => {
@@ -58,7 +58,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getUploadOcrResultDocxPath: () => ipcRenderer.invoke('dir:upload_ocr_result_docx'),
   
   openExternal: (url: string) => ipcRenderer.invoke('open-external', url),
-  readFile: (filePath: string) => ipcRenderer.invoke('file:read', filePath),
+  // 外部文件路径只经由主进程信任通道获取，renderer 不直接信任 File.path
+  getPathForFile: (file: File) => webUtils.getPathForFile(file),
   updateLauchInstaller: () => ipcRenderer.invoke('update:launch-installer'),
   //实现
   // 升级状态相关
@@ -68,8 +69,70 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getUpgradeDownPath: () => ipcRenderer.invoke('upgrade:getDownPath'),
   setUpgradeStatus: (status: boolean, filePath: string) => ipcRenderer.invoke('upgrade:setStatus', status, filePath),
   
-  //File ipc
-  deleteFile: (filePath: string) => ipcRenderer.invoke('file:delete-file', filePath), 
+  // 文档资产（主进程拥有文件生命周期，renderer 不再持有任意删除/读取能力）
+  docStage: (payload: { filePath: string; displayName: string; biz: 'pdf' | 'ocr' }) =>
+    ipcRenderer.invoke('doc:stage', payload),
+  docVerify: (payload: { handle: string; displayName: string; biz: 'pdf' | 'ocr' }) =>
+    ipcRenderer.invoke('doc:verify', payload),
+  docPrepare: (payload: { handle: string; assetUid?: string; displayName: string; biz: 'pdf' | 'ocr'; snapshot: unknown }) =>
+    ipcRenderer.invoke('doc:prepare', payload),
+  docRunning: (payload: { taskId: string; backendTaskId: string }) =>
+    ipcRenderer.invoke('doc:running', payload),
+  docCancelling: (payload: { taskId: string }) => ipcRenderer.invoke('doc:cancelling', payload),
+  docCancelled: (payload: { taskId: string }) => ipcRenderer.invoke('doc:cancelled', payload),
+  docFailed: (payload: { taskId: string; error: string }) => ipcRenderer.invoke('doc:failed', payload),
+  docUnknown: (payload: { taskId: string; error: string }) => ipcRenderer.invoke('doc:unknown', payload),
+  docReleaseUnsettled: (payload: { taskId: string; biz: 'ocr' | 'pdf'; explicitConfirmed: true }) =>
+    ipcRenderer.invoke('doc:release-unsettled', payload),
+  docAdoptOutput: (payload: { task_id: string; kind: string; backend_name: string }) =>
+    ipcRenderer.invoke('doc:adopt-output', payload),
+  docCommitPdf: (payload: { taskId: string; history: Record<string, unknown> }) =>
+    ipcRenderer.invoke('doc:commit-pdf', payload),
+  docCommitOcr: (payload: { taskId: string; history: Record<string, unknown> }) =>
+    ipcRenderer.invoke('doc:commit-ocr', payload),
+  docDuplicateWarnings: (payload: { assetUid?: string; md5?: string; biz: 'pdf' | 'ocr' }) =>
+    ipcRenderer.invoke('doc:duplicate-warnings', payload),
+  docHistoryKind: (payload: { historyId: number }) => ipcRenderer.invoke('doc:history-kind', payload),
+  docReadRecord: (payload: { historyId: number; kind: string }) =>
+    ipcRenderer.invoke('doc:read-record', payload),
+  docReadText: (payload: { historyId: number; kind: 'md' | 'docx' | 'pdf' }) =>
+    ipcRenderer.invoke('doc:read-text', payload),
+  docReadOutput: (payload: { taskId: string; kind: string }) =>
+    ipcRenderer.invoke('doc:read-output', payload),
+  docDeleteHistory: (payload: { historyId: number; removeSource: boolean }) =>
+    ipcRenderer.invoke('doc:delete-history', payload),
+  docDeleteLegacyHistory: (payload: { historyId: number; removeSource: boolean }) =>
+    ipcRenderer.invoke('doc:delete-legacy-history', payload),
+  docRetryPendingDeletion: (payload: { historyId: number }) =>
+    ipcRenderer.invoke('doc:retry-pending-deletion', payload),
+  docOpenRecord: (payload: { historyId: number; kind: 'docx' }) =>
+    ipcRenderer.invoke('doc:open-record', payload),
+  docDiscardStaging: (payload: { handle: string }) =>
+    ipcRenderer.invoke('doc:discard-staging', payload),
+  docRestoreCandidate: (payload: { handle: string; biz: 'pdf' | 'ocr' }) =>
+    ipcRenderer.invoke('doc:restore-candidate', payload),
+  docRestoreOriginal: (payload: { handle: string; assetUid: string; biz?: 'pdf' | 'ocr' }) =>
+    ipcRenderer.invoke('doc:restore-original', payload),
+  docOriginalInfo: (payload: { assetUid: string }) => ipcRenderer.invoke('doc:original-info', payload),
+  docTaskExists: (payload: { taskId: string }) => ipcRenderer.invoke('doc:task-exists', payload),
+  docCleanupFinished: (payload: { taskId: string }) => ipcRenderer.invoke('doc:cleanup-finished', payload),
+  docUnsettledBizTasks: (payload: { biz: 'pdf' | 'ocr' }) =>
+    ipcRenderer.invoke('doc:unsettled-biz-tasks', payload),
+  onDocCommitted: (callback: (payload: { business: string; historyId: number }) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, payload: { business: string; historyId: number }) => callback(payload)
+    ipcRenderer.on('doc:committed', listener)
+    return () => { ipcRenderer.removeListener('doc:committed', listener) }
+  },
+  onDocDeleted: (callback: (payload: { historyId: number }) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, payload: { historyId: number }) => callback(payload)
+    ipcRenderer.on('doc:deleted', listener)
+    return () => { ipcRenderer.removeListener('doc:deleted', listener) }
+  },
+  onDocTaskReleased: (callback: (payload: { taskId: string; biz: 'ocr' | 'pdf' }) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, payload: { taskId: string; biz: 'ocr' | 'pdf' }) => callback(payload)
+    ipcRenderer.on('doc:task-released', listener)
+    return () => { ipcRenderer.removeListener('doc:task-released', listener) }
+  },
   //重启应用
   restartApp: () => ipcRenderer.invoke('app:restart'),
   // 系统信息

@@ -5,6 +5,9 @@ import { setupI18n, t } from '../shared/i18n/electron'
 import { setupIPCHandlers } from './ipc'
 import { FileIpcSetup } from './FileIpc';
 import { initialize } from './core/Initialize'
+import { sqliteDBInit } from './core/SqliteDBInit'
+import { DocumentAssetService } from './services/document/DocumentAssetService'
+import { setupDocumentIpc } from './DocumentIpc'
 import BuildPath from './core/BuildPath';
 import { pluginLogger } from './core/PluginLog';
 const { autoUpdater } = require('electron-updater');
@@ -15,6 +18,28 @@ const { spawn } = require('child_process');
 let mainWindow: BrowserWindow | null = null
 const updateManager = new UpdateManager();
 let coreServerProcess: any = null;
+let documentAssetService: DocumentAssetService | null = null;
+async function setupDocumentServices() {
+  await sqliteDBInit.initSecondaryTables()
+  const db = sqliteDBInit.getDatabase()
+  if (!db) throw new Error('数据库连接不可用，无法初始化文档服务')
+  const cacheDir = BuildPath.getCacheDirPath()
+  documentAssetService = new DocumentAssetService({
+    db,
+    originalsDir: path.join(cacheDir, 'files', 'originals'),
+    stagingDir: path.join(cacheDir, 'files', '.staging'),
+    taskWorkDir: path.join(cacheDir, 'files', 'task_work'),
+    uploadDir: BuildPath.getUploadDirPath(),
+    translateDir: BuildPath.getTranslateDirPath(),
+    ocrResultMdDir: BuildPath.getupload_ocr_result_md_folderDirPath(),
+    ocrResultDocxDir: BuildPath.getupload_ocr_result_docx_folderDirPath(),
+    ocrImageDir: BuildPath.getupload_ocr_image_folderDirPath(),
+  })
+  const notes = await documentAssetService.recoveryScan()
+  if (notes.length) console.log('[document] 启动恢复:', notes.join('; '))
+  // Publish document APIs only after startup reconciliation; no UI mutation can interleave with recovery.
+  setupDocumentIpc(documentAssetService)
+}
 function getBatPath() {
   // 修改路径获取逻辑 <button class="citation-flag" data-index="8"><button class="citation-flag" data-index="9">
   let scriptPath;
@@ -368,6 +393,11 @@ app.whenReady().then(async () => {
   // ===== 第2步：设置IPC处理器（快速，不阻塞）=====
   setupIPCHandlers();
   FileIpcSetup();
+  // 文档资产 IPC 在数据库就绪后注册，任何调用都先 await 初始化，
+  // 不与 db:init 的旧连接竞争（共用 SqliteDBInit 单例连接）。
+  void setupDocumentServices().catch(error => {
+    console.error('❌ 文档资产服务初始化失败（翻译/OCR 上传将不可用）:', error)
+  })
   console.log('✅ [启动优化] IPC处理器设置完成');
 
   // ===== 第3步：初始化应用（关键表快速初始化）=====

@@ -40,20 +40,22 @@
   import katex from 'katex'
   import 'katex/dist/katex.min.css'
   import DOMPurify from 'dompurify'
-  import { NButton, NIcon, NSpin, NAlert,useMessage } from 'naive-ui'
+import { NButton, NIcon, NSpin, NAlert,useMessage } from 'naive-ui'
   import { XMarkdown  } from 'vue-element-plus-x'
   defineOptions({
   name: 'MarkdownView'
 })
   interface Props {
-    source: string | null // Markdown内容或URL
+    source: string | null // 显示用（旧路径/占位），实际内容一律经 historyId 受控读取
     title?: string
     scale?: number
+    historyId?: number
   }
   const message = useMessage();
   const props = withDefaults(defineProps<Props>(), {
     title: 'Markdown 阅读器',
-    scale: 100
+    scale: 100,
+    historyId: 0
   })
   
   const viewerRef = ref<HTMLElement | null>(null)
@@ -65,23 +67,33 @@
   const isMaximized = ref<boolean>(false)
   
   // 加载Markdown内容
+  let readSequence = 0
+  const clearMarkdown = () => {
+    readSequence += 1
+    htmlContent.value = null
+    error.value = null
+    loading.value = false
+  }
   const loadMarkdown = async () => {
-    if (!props.source) return
-  
+    const sequence = ++readSequence
+    htmlContent.value = null
+    error.value = null
+    if (!props.historyId) {
+      loading.value = false
+      if (props.source) error.value = '仅支持从历史记录受控读取'
+      return
+    }
     try {
       loading.value = true
-      error.value = null
-  
-      let content = props.source
-  
-      // 如果不是直接传入的内容，则使用IPC获取文件内容
-     
-      content = await (window as any).electronAPI?.readFile(props.source)
-      if (content === null) { 
-          message.error('无法读取文件内容');
+      let content = ''
+      // 主进程按历史 ID + 输出类型绑定并限制字节上限，renderer 不传任意路径。
+      const read = await (window as any).electronAPI?.docReadText?.({ historyId: props.historyId, kind: 'md' })
+      if (sequence !== readSequence) return
+      if (!read?.ok || read.text == null) {
+          error.value = read?.error || '无法读取文件内容'
           return
       }
-      
+      content = read.text
   
       // 转换Markdown为HTML
       const parsedContent = await marked.parse(content, { gfm: true })
@@ -89,13 +101,12 @@
 const renderedContent = parsedContent
   .replace(/\$\$(.*?)\$\$/g, (match, p1) => katex.renderToString(p1, { displayMode: true }))
   .replace(/\$(.*?)\$/g, (match, p1) => katex.renderToString(p1, { displayMode: false }))
-      console.log(parsedContent)
-      htmlContent.value = DOMPurify.sanitize(renderedContent)
+      const sanitized = DOMPurify.sanitize(renderedContent)
+      if (sequence === readSequence) htmlContent.value = sanitized
     } catch (err) {
-      error.value = err instanceof Error ? err.message : '加载失败'
-      message.error(error.value);
+      if (sequence === readSequence) error.value = err instanceof Error ? err.message : '加载失败'
     } finally {
-      loading.value = false
+      if (sequence === readSequence) loading.value = false
     }
   }
   
@@ -121,8 +132,11 @@ const renderedContent = parsedContent
     }, 300)
   }
   
-  // 监听source变化
-  watch(() => props.source, loadMarkdown)
+  // 监听 historyId 变化（受控读取入口）
+  watch(() => props.historyId, (id) => {
+    if (id > 0) void loadMarkdown()
+    else clearMarkdown()
+  })
   
   onMounted(() => {
     loadMarkdown()

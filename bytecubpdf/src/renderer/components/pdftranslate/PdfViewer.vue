@@ -4,13 +4,19 @@
     ref="viewerRef"
   >
     <div class="pdf-content">
+      <img
+        v-if="mediaUrl && kind === 'image'"
+        :src="mediaUrl"
+        :alt="title"
+        :style="{ transform: `scale(${scale / 100})`, transformOrigin: 'top left' }"
+      />
       <iframe
-        v-if="filePath"
-        :src="filePath"
+        v-else-if="mediaUrl && kind === 'pdf'"
+        :src="mediaUrl"
         :style="{ transform: `scale(${scale / 100})` }"
       ></iframe>
       <div v-else class="empty">
-        <p>请在 props 中设置 `filePath` 来加载 PDF。</p>
+        <p>文件不存在、已缺失，或不是受控的文档记录。</p>
       </div>
     </div>
   </div>
@@ -21,16 +27,30 @@ defineOptions({
   name: 'PdfViewer'
 })
 
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 interface Props {
   filePath: string
+  /** Only main-process resolved record paths, or trusted legacy storage paths may be shown. */
+  kind?: 'pdf' | 'image'
   title?: string
   scale?: number
 }
 
 const props = withDefaults(defineProps<Props>(), {
   title: 'PDF 阅读器',
-  scale: 100
+  scale: 100,
+  kind: 'pdf'
+})
+const mediaUrl = computed(() => {
+  const value = props.filePath?.trim() ?? ''
+  if (!value) return ''
+  if (props.kind === 'image') return /^[a-z]:[\\/]/i.test(value) || /^file:\/\//i.test(value) ? value : ''
+  if (!/^[a-z]:[\\/]/i.test(value)) return ''
+  const normalized = value.replace(/\\/g, '/')
+  if (normalized.split('/').some(s => s === '.' || s === '..')) return ''
+  const prefix = props.kind === 'image' ? /\.(jpe?g|png)$/i : /\.pdf$/i
+  if (!prefix.test(normalized)) return ''
+  return `file:///${normalized.split('/').map((s, i) => i === 0 ? s : encodeURIComponent(s)).join('/')}`
 })
 
 const viewerRef = ref<HTMLElement | null>(null)
@@ -84,6 +104,12 @@ const viewerRef = ref<HTMLElement | null>(null)
   /* padding: 16px; */
 }
 
+img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  transition: transform 0.2s;
+}
 iframe {
   width: 100%;
   height: 100%;

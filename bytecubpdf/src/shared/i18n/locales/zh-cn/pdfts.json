@@ -59,6 +59,15 @@
       },
       "unavailableTitle": "无法读取 PDF 路径"
     },
+    "assets": {
+      "stageFailed": "文件暂存失败，请重试",
+      "verifyFailed": "文件校验失败，请重新选择文件",
+      "prepareFailed": "任务准备失败",
+      "cancelledByUser": "已取消翻译",
+      "ocrBusy": "当前已有识别任务正在处理，请等待完成后再试",
+      "ocrUnknownBusy": "存在状态未知的识别任务，为防止后端清理冲突，请稍后重试",
+      "ocrSaveFailed": "识别完成但结果保存失败，请稍后重试"
+    },
     "tsform": {
       "sourceLang": "源语言",
       "targetLang": "目标语言",
@@ -96,6 +105,22 @@
       "translate": "翻译目录"
     },
     "notFound": "未找到本次翻译记录，可能已被删除。",
-    "loadFailed": "加载翻译历史失败，请稍后重试。"
+    "loadFailed": "加载翻译历史失败，请稍后重试。",
+    "delete": {
+      "title": "确认删除",
+      "content": "确认删除记录以及对应输出文件？",
+      "removeSource": "同时清理应用内原件副本（仅当无其它记录或任务引用时才会删除）",
+      "confirm": "确认",
+      "cancel": "取消",
+      "success": "删除成功",
+      "successWithOriginalKept": "记录及本任务文件已删除；原件副本仍被其它记录或任务引用而保留",
+      "partialFailed": "部分文件删除失败，可稍后重试"
+    },
+    "duplicate": {
+      "title": "该文件已翻译过",
+      "intro": "发现同原件成功历史：",
+      "confirm": "继续翻译",
+      "cancel": "取消"
+    }
   }
 }
