@@ -250,6 +250,15 @@ export function setupDocumentIpc(service: DocumentAssetService) {
     }
   })
 
+  ipcMain.handle('doc:related-histories', async (_event, payload: { historyId: number }) => {
+    try {
+      if (!payload || !Number.isSafeInteger(payload.historyId) || payload.historyId <= 0) throw new Error('参数无效')
+      return { ok: true, data: await service.relatedHistories(payload.historyId) }
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : String(error) }
+    }
+  })
+
   ipcMain.handle('doc:discard-staging', async (_event, payload: { handle: string }) => {
     try {
       if (!payload || typeof payload.handle !== 'string') throw new Error('参数无效')

@@ -62,6 +62,15 @@ const routes: Array<RouteRecordRaw> = [
         props: (route) => ({
           assistantId: route.params.assistantId
         })
+      },
+      {
+        path: 'document',
+        name: 'DocumentServicesSettings',
+        component: () => import('@/renderer/components/settings/DocumentServiceSettings.vue'),
+        meta: {
+          title: '文档服务',
+          keepAlive: true,
+        }
       }
     ]
   },

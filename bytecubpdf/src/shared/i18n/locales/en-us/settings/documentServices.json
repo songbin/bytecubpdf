@@ -1,0 +1,46 @@
+{
+  "title": "Document Services",
+  "description": "Manage external services used for OCR and document parsing.",
+  "status": {
+    "enabled": "Enabled",
+    "disabled": "Disabled",
+    "unsaved": "Unsaved changes"
+  },
+  "loadError": "Failed to load document service settings",
+  "retry": "Reload",
+  "mineru": {
+    "name": "MinerU",
+    "category": "Document parsing",
+    "description": "Converts PDFs, images and other documents into structured Markdown or JSON.",
+    "enable": {
+      "label": "Enable MinerU",
+      "description": "Turn this on to use the service in document parsing flows. Turning it off keeps the saved configuration."
+    },
+    "baseUrl": {
+      "label": "Service URL",
+      "placeholder": "https://mineru.net/api/v4",
+      "helper": "Keep the default for the official hosted API, or enter the API root of a self-hosted service.",
+      "reset": "Reset",
+      "invalid": "Enter a valid http:// or https:// service URL without query parameters or credentials"
+    },
+    "apiKey": {
+      "label": "API Token",
+      "placeholder": "Paste a MinerU API Token (optional for self-hosted services)",
+      "savedPlaceholder": "Saved. Leave blank to keep it, or enter a new token to replace it",
+      "clearedPlaceholder": "Saved token will be removed after saving",
+      "helper": "Required for the official hosted service. Optional for self-hosted services without authentication. The token is stored only on this device.",
+      "clearHelper": "Saving will remove the stored token from this device's configuration.",
+      "saved": "Saved",
+      "clear": "Clear",
+      "required": "An API Token is required when enabling the official MinerU hosted service",
+      "tooLong": "The API Token is too long"
+    },
+    "actions": {
+      "save": "Save settings"
+    },
+    "messages": {
+      "saveSuccess": "MinerU settings saved",
+      "saveError": "Failed to save MinerU settings. Please try again."
+    }
+  }
+}

@@ -134,6 +134,48 @@ test('output deletion failure keeps the record for retry, then the last permitte
   assert.equal((await f.db.get<{ count: number }>('SELECT COUNT(*) AS count FROM translate_history'))?.count, 0)
 })
 
+test('duplicate warning rows advertise only previews that currently resolve on disk', async t => {
+  const f = await fixture(t)
+  const file = await importFile(f, 'preview.pdf', Buffer.from('previewable history'))
+  const prepared = await f.service.prepareTask({ assetUid: file.uid, displayName: 'preview.pdf', biz: 'pdf', snapshot: { engine: 'pdfmath', enable_dual: true } })
+  await f.service.markRunning(prepared.task_id, 'backend')
+  await fs.writeFile(path.join(f.opts.translateDir, 'preview-mono.pdf'), Buffer.from('mono'))
+  await fs.writeFile(path.join(f.opts.translateDir, 'preview-dual.pdf'), Buffer.from('dual'))
+  await f.service.adoptOutput({ task_id: prepared.task_id, kind: 'mono', backend_name: 'preview-mono.pdf' })
+  await f.service.adoptOutput({ task_id: prepared.task_id, kind: 'dual', backend_name: 'preview-dual.pdf' })
+  const commit = await f.service.commitPdfHistory(prepared.task_id, {
+    modelId: 'm', modelName: 'M', platformId: 'p', platformName: 'P', sourceLanguage: 'en', targetLanguage: 'zh',
+    engine: 'pdfmath', timeConsumed: 1, totalPages: 2, errors: [],
+  })
+  const kindsOf = (histories: Array<{ id: number; preview_kinds: string[] }>, id: number) =>
+    histories.find(row => row.id === id)?.preview_kinds
+  // Adoption renames outputs to task-prefixed final names; resolve through the registered paths.
+  const outputsOf = async () => await f.db.all<{ kind: string; relative_path: string }[]>(
+    'SELECT kind, relative_path FROM task_outputs WHERE task_id = ?', prepared.task_id,
+  )
+  let warnings = await f.service.duplicateWarnings(file.uid, 'pdf')
+  assert.deepEqual(kindsOf(warnings.histories, commit.historyId), ['mono', 'dual'])
+
+  // A deleted output disappears from the shortcuts instead of opening a broken preview.
+  const outputs = await outputsOf()
+  await fs.rm(path.join(f.opts.translateDir, outputs.find(o => o.kind === 'dual')!.relative_path))
+  warnings = await f.service.duplicateWarnings(file.uid, 'pdf')
+  assert.deepEqual(kindsOf(warnings.histories, commit.historyId), ['mono'])
+  await fs.rm(path.join(f.opts.translateDir, outputs.find(o => o.kind === 'mono')!.relative_path))
+  warnings = await f.service.duplicateWarnings(file.uid, 'pdf')
+  assert.deepEqual(kindsOf(warnings.histories, commit.historyId), [])
+
+  // OCR records of the same original never expose PDF preview shortcuts or mix into the PDF warning.
+  const ocr = await f.service.prepareTask({ assetUid: file.uid, displayName: 'preview.pdf', biz: 'ocr', snapshot: { threads: 2 } })
+  await f.service.markRunning(ocr.task_id, 'backend-ocr')
+  await fs.writeFile(path.join(f.opts.ocrResultMdDir, 'preview.md'), '# md')
+  await f.service.adoptOutput({ task_id: ocr.task_id, kind: 'md', backend_name: 'preview.md' })
+  const ocrCommit = await f.service.commitOcrHistory(ocr.task_id, { platformId: 'p', platformName: 'P', modelId: 'm', modelName: 'M', timeConsumed: 1, totalPages: 1, fileType: 'pdf' })
+  const ocrWarnings = await f.service.duplicateWarnings(file.uid, 'ocr')
+  assert.deepEqual(kindsOf(ocrWarnings.histories, ocrCommit.historyId), [])
+  assert.equal(ocrWarnings.histories.some(row => row.id === commit.historyId), false)
+})
+
 test('successful last deletion removes only its own outputs and canonical; shared cross-business record remains readable', async t => {
   const f = await fixture(t)
   const input = await importFile(f, 'shared.pdf', Buffer.from('shared pdf and ocr'))
@@ -182,6 +224,45 @@ test('legacy records only match readable original bytes and never hijack a newer
   assert.ok(await f.db.get('SELECT id FROM translate_history WHERE id = ?', oldId))
   await fs.rm(path.join(f.opts.uploadDir, 'old-name.pdf'))
   assert.equal((await f.service.duplicateWarnings(a.uid, 'pdf')).histories.length, 1)
+})
+
+test('related histories group by content identity for the per-file version navigator', async t => {
+  const f = await fixture(t)
+  // New records: two versions of the same original, plus a byte-identical legacy row under a different name.
+  const file = await importFile(f, 'doc.pdf', Buffer.from('one original, many versions'))
+  const first = await complete(f, file, 'doc.pdf', { engine: 'pdfmath' })
+  const second = await complete(f, file, 'doc.pdf', { engine: 'babeldoc', threads: 2 })
+  const legacy = await f.db.run("INSERT INTO translate_history (ext1, sourceFile, platformName, modelName, translationEngine, sourceLanguage, targetLanguage, createdAt) VALUES ('pdf', 'renamed-copy.pdf', 'Old', 'OldModel', 'pdfmath', 'en', 'zh', datetime('now'))")
+  const legacyId = Number(legacy.lastID)
+  await fs.writeFile(path.join(f.opts.uploadDir, 'renamed-copy.pdf'), Buffer.from('one original, many versions'))
+
+  const related = await f.service.relatedHistories(second.commit.historyId)
+  assert.equal(related.biz, 'pdf')
+  assert.equal(related.resolved, true)
+  const ids = related.histories.map(row => row.id).sort((x, y) => x - y)
+  assert.deepEqual(ids, [first.commit.historyId, second.commit.historyId, legacyId].sort((x, y) => x - y))
+
+  // Legacy rows without a registered asset still group by real bytes, across old and new ext1 spellings.
+  const bytesX = Buffer.from('legacy bytes shared by two rows')
+  const rowA = await f.db.run("INSERT INTO translate_history (ext1, sourceFile, platformName, createdAt) VALUES ('', 'legacy-a.pdf', 'A', datetime('now'))")
+  const rowB = await f.db.run("INSERT INTO translate_history (ext1, sourceFile, platformName, createdAt) VALUES ('pdf', 'legacy-b.pdf', 'B', datetime('now'))")
+  const rowC = await f.db.run("INSERT INTO translate_history (ext1, sourceFile, platformName, createdAt) VALUES ('pdf', 'legacy-c.pdf', 'C', datetime('now'))")
+  await fs.writeFile(path.join(f.opts.uploadDir, 'legacy-a.pdf'), bytesX)
+  await fs.writeFile(path.join(f.opts.uploadDir, 'legacy-b.pdf'), bytesX)
+  await fs.writeFile(path.join(f.opts.uploadDir, 'legacy-c.pdf'), Buffer.from('different content entirely'))
+
+  const groupA = await f.service.relatedHistories(Number(rowA.lastID))
+  const groupIds = groupA.histories.map(row => row.id).sort((x, y) => x - y)
+  assert.deepEqual(groupIds, [Number(rowA.lastID), Number(rowB.lastID)].sort((x, y) => x - y))
+  assert.equal(groupA.resolved, true)
+
+  // Different bytes and missing files are never grouped by name.
+  const groupC = await f.service.relatedHistories(Number(rowC.lastID))
+  assert.deepEqual(groupC.histories.map(row => row.id), [Number(rowC.lastID)])
+  const rowD = await f.db.run("INSERT INTO translate_history (ext1, sourceFile, platformName, createdAt) VALUES ('pdf', 'missing-file.pdf', 'D', datetime('now'))")
+  const groupD = await f.service.relatedHistories(Number(rowD.lastID))
+  assert.deepEqual(groupD.histories.map(row => row.id), [Number(rowD.lastID)])
+  assert.equal(groupD.resolved, false)
 })
 
 test('recovery respects unchecked original removal and finishes a retryable failed original deletion', async t => {

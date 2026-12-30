@@ -161,6 +161,14 @@ ipcMain.handle('openPath', async (_, target: string) => {
   ipcMain.handle('config:saveFileStoragePath', (_, path: string) => {
     configService.saveFileStoragePath(path)
   })
+
+  ipcMain.handle('config:getDocumentServices', () => {
+    return configService.getDocumentServicesSettings()
+  })
+
+  ipcMain.handle('config:saveDocumentService', (_, serviceId: unknown, input: unknown) => {
+    return configService.saveDocumentServiceSettings(serviceId, input)
+  })
   
   ipcMain.handle('db:initTables', () => {
     try {
@@ -311,4 +319,3 @@ ipcMain.handle('verify-resource-path-downloads', async () => {
   // 检查模型文件是否存在于下载目录中,不做sha校验
   return await verifyModelFileExistDownloads();
 });
-

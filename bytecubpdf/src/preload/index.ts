@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import {LogLevel,FileDownloadItem,DownloadProgress} from '@/shared/constants/dfconstants'
+import type { DocumentServiceId, DocumentServicesSettings, SaveDocumentServiceInput } from '@/shared/documentServices'
 // 添加点击事件监听器防止事件冒泡问题
 // document.addEventListener('click', (e) => {
 //   e.stopPropagation()
@@ -29,6 +30,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getLastFileStoragePath: () => ipcRenderer.invoke('config:getLastFileStoragePath'),
   getInitPath: () => ipcRenderer.invoke('config:getInitPath'),
   saveFileStoragePath: (path: string) => ipcRenderer.invoke('config:saveFileStoragePath', path),
+  getDocumentServices: (): Promise<DocumentServicesSettings> => ipcRenderer.invoke('config:getDocumentServices'),
+  saveDocumentService: (serviceId: DocumentServiceId, input: SaveDocumentServiceInput): Promise<DocumentServicesSettings> =>
+    ipcRenderer.invoke('config:saveDocumentService', serviceId, input),
   DbInitTables: () => ipcRenderer.invoke('db:initTables'),
   // 下载目标资源文件
   downloadResourceFile: (target: FileDownloadItem) => ipcRenderer.invoke('download-resource-file', target),
@@ -92,6 +96,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.invoke('doc:commit-ocr', payload),
   docDuplicateWarnings: (payload: { assetUid?: string; md5?: string; biz: 'pdf' | 'ocr' }) =>
     ipcRenderer.invoke('doc:duplicate-warnings', payload),
+  docRelatedHistories: (payload: { historyId: number }) =>
+    ipcRenderer.invoke('doc:related-histories', payload),
   docHistoryKind: (payload: { historyId: number }) => ipcRenderer.invoke('doc:history-kind', payload),
   docReadRecord: (payload: { historyId: number; kind: string }) =>
     ipcRenderer.invoke('doc:read-record', payload),

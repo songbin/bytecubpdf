@@ -2,6 +2,7 @@
   "buttons": {
     "system": "System Settings",
     "model": "LLM Settings",
+    "document": "Document Services",
     "addPlatform": "Add Platform"
   }
 }

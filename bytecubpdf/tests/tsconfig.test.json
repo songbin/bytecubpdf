@@ -24,6 +24,7 @@
     "../src/main/services/document/DocumentAssetService.ts",
     "../src/renderer/components/pdftranslate/ocr/ocrSave.ts",
     "../src/renderer/components/pdftranslate/ocr/ocrRecovery.ts",
+    "../src/renderer/components/pdftranslate/pdfDuplicateHistory.ts",
     "./document-assets/*.test.ts"
   ]
 }

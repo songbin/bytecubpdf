@@ -7,6 +7,15 @@
       :initial-kind="previewKind"
     />
 
+    <!-- 同原件版本导航弹窗：列出该原件全部可核实的翻译版本，可直接预览/对比/定位 -->
+    <RelatedVersionsModal
+      v-model:show="versionsVisible"
+      :anchor="versionsAnchor"
+      @preview="(historyId, kind) => void previewByHistory(historyId, kind)"
+      @compare="(historyId) => void compareByHistory(historyId)"
+      @locate="(historyId) => void locateRelated(historyId)"
+    />
+
     <!-- PDF 对比预览弹窗 -->
     <n-modal
       v-model:show="showCompareViewer"
@@ -84,7 +93,7 @@
       :data="data"
       :loading="isLoading"
       :max-height="400"
-      :scroll-x="1010"
+      :scroll-x="1290"
       :row-key="rowKey"
       :row-class-name="rowClassName"
       :row-props="rowProps"
@@ -118,6 +127,7 @@ import { TranslateHistory } from '@/renderer/model/translate/TranslateHistory';
 import { TranslateHistoryManager } from '@/renderer/service/manager/TranslateHistoryManager';
 import PdfPreviewModal from './PdfPreviewModal.vue';
 import PdfCompareViewer from './PdfCompareViewer.vue';
+import RelatedVersionsModal from './RelatedVersionsModal.vue';
 import HelpFloatButton from '@/renderer/components/common/HelpFloatButton.vue'
 const historyManager = new TranslateHistoryManager();
 const dialog = useDialog()
@@ -145,6 +155,21 @@ const columns: TableColumn<TranslateHistory>[] = [
           trigger: () => h('span', { style: 'display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500;' }, row.sourceFile),
         }
       ),
+  },
+  {
+    title: '版本',
+    key: 'versions',
+    width: 70,
+    render(row: TranslateHistory) {
+      const id = row.id
+      if (id == null) return h('span', { style: 'color: #9aa8a0; font-size: 12px;' }, '-')
+      // 每个文件旁的同原件导航入口：弹窗内列出全部可核实的翻译版本。
+      return h(
+        NButton,
+        { size: 'small', text: true, type: 'info', title: '查看此原件的全部翻译记录', onClick: () => openVersions(row) },
+        () => '版本'
+      );
+    },
   },
     {
     title: '错误',
@@ -330,6 +355,28 @@ const showLocatedRow = async (id: number) => {
   highlightTimer = window.setTimeout(() => { highlightedId.value = null }, 15000);
 };
 
+// ============ 同原件版本导航（每个文件旁的“版本”入口，弹窗展示） ============
+const versionsVisible = ref(false);
+const versionsAnchor = ref<{ historyId: number; displayName: string } | null>(null);
+const openVersions = (row: TranslateHistory) => {
+  if (row.id == null) return;
+  versionsAnchor.value = { historyId: row.id, displayName: row.sourceFile };
+  versionsVisible.value = true;
+};
+
+/** 从导航弹窗跳到表格中的对应行：不在当前页时先翻页再高亮，不启动任何翻译。 */
+const locateRelated = async (historyId: number) => {
+  if (!data.value.some(row => row.id === historyId)) {
+    const page = await historyManager.getRecordPage(historyId, pagination.pageSize).catch(() => null);
+    if (page != null && page !== pagination.page) {
+      pagination.page = page;
+      await loadData();
+    }
+  }
+  highlightedId.value = historyId;
+  void showLocatedRow(historyId);
+};
+
 // 加载数据
 const loadData = async () => {
   const request = ++historyRequest;
@@ -443,15 +490,18 @@ const handleViewSource = async (path: string, row?: TranslateHistory) => {
 
 const handleViewTarget = async (path: string, kind: 'mono' | 'dual' = 'mono', row?: TranslateHistory) => {
   void path;
-  const historyId = row?.id;
-  if (historyId != null) {
-    const result = await window.electronAPI?.docReadRecord({ historyId, kind });
-    if (result?.path) {
-      previewKind.value = kind;
-      previewDocuments.value = [{ kind, fileName: result.path }];
-      showPdfViewer.value = true;
-      return;
-    }
+  if (row?.id != null) return previewByHistory(row.id, kind);
+  message.warning('译文文件不存在、已缺失，或不是受控的文档记录');
+};
+
+/** 只读预览任一条历史记录的译文；主进程按资产身份受信解析，不启动翻译也不修改状态。 */
+const previewByHistory = async (historyId: number, kind: 'mono' | 'dual') => {
+  const result = await window.electronAPI?.docReadRecord({ historyId, kind }).catch(() => undefined);
+  if (result?.path) {
+    previewKind.value = kind;
+    previewDocuments.value = [{ kind, fileName: result.path }];
+    showPdfViewer.value = true;
+    return;
   }
   message.warning('译文文件不存在、已缺失，或不是受控的文档记录');
 };
@@ -543,19 +593,22 @@ const fileDelete = async (id: number, removeSource: boolean) => {
 
 const handleCompare = async (source: string, target: string, row?: TranslateHistory) => {
   void source; void target;
+  if (row?.id != null) return compareByHistory(row.id);
+  message.warning('对比所需的原件或译文不存在、已缺失，或不是受控的文档记录');
+};
+
+/** 原文与单语译文受控对比；同原件导航面板复用。 */
+const compareByHistory = async (historyId: number) => {
   try {
-    const historyId = row?.id;
-    if (historyId != null) {
-      const [left, right] = await Promise.all([
-        window.electronAPI?.docReadRecord({ historyId, kind: 'source' }),
-        window.electronAPI?.docReadRecord({ historyId, kind: 'mono' }),
-      ]);
-      if (left?.path && right?.path) {
-        currentPdfLeft.value = left.path;
-        currentPdfRight.value = right.path;
-        showCompareViewer.value = true;
-        return;
-      }
+    const [left, right] = await Promise.all([
+      window.electronAPI?.docReadRecord({ historyId, kind: 'source' }),
+      window.electronAPI?.docReadRecord({ historyId, kind: 'mono' }),
+    ]);
+    if (left?.path && right?.path) {
+      currentPdfLeft.value = left.path;
+      currentPdfRight.value = right.path;
+      showCompareViewer.value = true;
+      return;
     }
     message.warning('对比所需的原件或译文不存在、已缺失，或不是受控的文档记录');
   } catch (error) {

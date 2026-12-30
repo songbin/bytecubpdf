@@ -221,6 +221,15 @@
         :documents="previewDocuments"
         :initial-kind="previewKind"
       />
+      <DuplicateHistoryModal
+        :show="duplicateVisible"
+        :histories="duplicateHistories"
+        :confirming="duplicateConfirming"
+        @update:show="onDuplicateVisibility"
+        @confirm="onDuplicateConfirm"
+        @preview="onDuplicatePreview"
+        @locate="onDuplicateLocate"
+      />
       <DlTranslateResourceModal 
         :filesToDownload= filesToDownload
        />
@@ -260,6 +269,8 @@ defineOptions({
 import { useRouter } from 'vue-router';
 import TranslationResultCard from './TranslationResultCard.vue';
 import PdfPreviewModal from './PdfPreviewModal.vue';
+import DuplicateHistoryModal from './DuplicateHistoryModal.vue';
+import { canContinueTranslation, historyDestination } from './pdfDuplicateHistory';
 import { usePdfTranslationResult } from '@/renderer/service/translate/PdfTranslationResult';
 import type { TranslationHistoryRecord } from '@/shared/pdfTranslateResult';
 import HelpFloatButton from '@/renderer/components/common/HelpFloatButton.vue'
@@ -296,7 +307,7 @@ import { CloudUpload } from '@vicons/carbon';
 import { useI18n } from 'vue-i18n';
 import { CheckmarkCircle, HelpCircle, AlertCircle } from '@vicons/ionicons5';
 import axios from 'axios';
-import { ref, onMounted, onBeforeUnmount, watch, nextTick, h } from 'vue';
+import { ref, onMounted, onBeforeUnmount, watch, nextTick } from 'vue';
 import { LlmModelManager } from '@/renderer/service/manager/LlmModelManager';
 import PdfTsIndexDb from '@/renderer/service/indexdb/PdfTsIndexDb';
 import { fetchEventSource } from '@microsoft/fetch-event-source';
@@ -506,6 +517,8 @@ onBeforeUnmount(() => {
   pdfUnmounted = true;
   if (logTimer !== null) window.clearInterval(logTimer);
   offPdfTaskReleased?.();
+  // 未完成的重复翻译确认按取消处理，避免悬空等待。
+  resolveDuplicate(false);
   // 页面卸载不是取消后端；让已在途任务继续，返回本页后从历史/任务保护记录读取。
 });
 // 监听表单数据变化并保存到本地数据库
@@ -926,7 +939,58 @@ const submitForVerification = async (backendPath: string, verifyScanned: boolean
   }
 }
 
-/** 同原件（按内容MD5）可核实的成功历史提醒；用户确认才继续。 */
+/** 同原件（按内容MD5）可核实的成功历史：表格展示并支持只读预览；用户确认才继续翻译。 */
+const duplicateVisible = ref(false)
+const duplicateConfirming = ref(false)
+const duplicateHistories = ref<readonly unknown[]>([])
+let duplicateResolve: ((proceed: boolean) => void) | null = null
+const resolveDuplicate = (proceed: boolean) => {
+  const resolve = duplicateResolve
+  duplicateResolve = null
+  duplicateVisible.value = false
+  resolve?.(proceed)
+}
+const onDuplicateVisibility = (value: boolean) => {
+  duplicateVisible.value = value
+  if (!value) {
+    // Esc/关闭按钮/取消都视为不继续翻译，不启动任务也不修改任何记录。
+    const resolve = duplicateResolve
+    duplicateResolve = null
+    resolve?.(false)
+  }
+}
+const onDuplicateConfirm = async () => {
+  if (duplicateConfirming.value) return
+  duplicateConfirming.value = true
+  try {
+    // 继续翻译前再次核对是否存在状态未确认的任务；不确定时保持弹窗等待用户处理。
+    const guard = await canContinueTranslation(window.electronAPI)
+    if (!guard.proceed) {
+      message.warning(guard.error || '无法确认后端任务状态，请稍后重试')
+      return
+    }
+    resolveDuplicate(true)
+  } finally {
+    duplicateConfirming.value = false
+  }
+}
+const onDuplicatePreview = async (historyId: number, kind: 'mono' | 'dual') => {
+  // 只读预览旧结果：主进程受信解析，复用现有预览弹窗；关闭后回到本表格，不触发任何提交。
+  const resolved = await window.electronAPI?.docReadRecord({ historyId, kind }).catch(() => undefined)
+  if (!resolved?.path) {
+    message.warning('译文文件不存在、已缺失，或不是受控的文档记录')
+    return
+  }
+  previewKind.value = kind
+  previewDocuments.value = [{ kind, fileName: resolved.path }]
+  previewVisible.value = true
+}
+const onDuplicateLocate = (historyId: number) => {
+  // 进入翻译历史页并定位该条记录；放弃本次继续翻译的选择。
+  resolveDuplicate(false)
+  void router.push(historyDestination(historyId))
+}
+
 const confirmDuplicates = async (assetUid: string): Promise<boolean> => {
   let res;
   try {
@@ -936,49 +1000,10 @@ const confirmDuplicates = async (assetUid: string): Promise<boolean> => {
     message.error('无法核对已有翻译记录，本次未启动翻译，请重试');
     return false;
   }
-  const histories = res.data.histories;
-  if (!histories.length) return true
-  const rows = histories.map(h => {
-    const engine = h.translationEngine === 'babeldoc' ? 'BabelDOC' : h.translationEngine === 'pdfmath' ? 'PDFMath 1.x' : (h.translationEngine || '-')
-    const langs = [h.sourceLanguage, h.targetLanguage].filter(Boolean).join('→') || '-'
-    const time = h.createdAt ? String(h.createdAt).replace('T', ' ').slice(0, 19) : '-'
-    let detail = ''
-    try {
-      if (h.snapshot_json) {
-        const snapshot = JSON.parse(h.snapshot_json)
-        const parts: string[] = []
-        if (snapshot.threads != null) parts.push(`线程 ${snapshot.threads}`)
-        if (snapshot.max_pages != null) parts.push(Number(snapshot.max_pages) === 0 ? '最大页 不限' : `最大页 ${snapshot.max_pages}`)
-        if (snapshot.enable_terms != null) parts.push(snapshot.enable_terms ? `术语已启用（${snapshot.terms_loaded === false ? '未加载' : `${snapshot.terms_count ?? 0} 条`}）` : '术语未启用')
-        if (snapshot.assistant_name != null) parts.push(`助手 ${snapshot.assistant_name || '未指定'}`)
-        if (snapshot.enable_dual != null) parts.push(snapshot.enable_dual ? '双语对照 开启' : '双语对照 关闭')
-        if (snapshot.verify_scanned != null) parts.push(snapshot.verify_scanned ? '扫描检测 开启' : '扫描检测 关闭')
-        if (snapshot.enable_ocr != null) parts.push(snapshot.enable_ocr ? 'OCR/消除重影 开启' : 'OCR/消除重影 关闭')
-        if (snapshot.enable_table != null) parts.push(snapshot.enable_table ? '翻译表格 开启' : '翻译表格 关闭')
-        if (snapshot.disable_rich_text != null) parts.push(snapshot.disable_rich_text ? '禁用富文本 开启' : '禁用富文本 关闭')
-        if (snapshot.enable_clean != null) parts.push(snapshot.enable_clean ? '优化体积 开启' : '优化体积 关闭')
-        if (snapshot.source_language && snapshot.target_language) parts.push(`${snapshot.source_language}→${snapshot.target_language}`)
-        if (parts.length) detail = `；${parts.join('、')}`
-        else detail = '；旧记录未记录详细设置'
-      }
-    } catch { /* 快照缺失不编造 */ }
-    return `${time} | ${h.platformName || '-'} / ${h.modelName || '-'} | ${engine} | ${langs} | ${h.totalPages ?? 0}页${detail}`
-  })
+  duplicateHistories.value = res.data.histories
   return await new Promise<boolean>((resolve) => {
-    dialog.warning({
-      title: t('pdfts.history.duplicate.title'),
-      content: () => h('div', { style: 'max-height: 320px; overflow: auto; white-space: pre-wrap;' }, [
-        `${t('pdfts.history.duplicate.intro')} ${histories.length}\n`,
-        ...rows.map(row => `${row}\n`),
-        '\n是否使用当前设置重新翻译？',
-      ]),
-      positiveText: t('pdfts.history.duplicate.confirm'),
-      negativeText: t('pdfts.history.duplicate.cancel'),
-      onPositiveClick: () => resolve(true),
-      onNegativeClick: () => resolve(false),
-      onEsc: () => resolve(false),
-      onClose: () => resolve(false),
-    })
+    duplicateResolve = resolve
+    duplicateVisible.value = true
   })
 }
 

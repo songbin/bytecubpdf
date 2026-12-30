@@ -2,6 +2,7 @@
 
 import { get } from "http";
 import {LogLevel,FileDownloadItem,DownloadProgress} from '@/shared/constants/dfconstants'
+import type { DocumentServiceId, DocumentServicesSettings, SaveDocumentServiceInput } from '@/shared/documentServices'
 declare global {
   interface Window {
     electronAPI: {
@@ -29,6 +30,8 @@ declare global {
       getLastFileStoragePath: () => Promise<string | undefined>;
       saveFileStoragePath: (path: string) => Promise<void>;
       getInitPath: () => Promise<string>;
+      getDocumentServices: () => Promise<DocumentServicesSettings>;
+      saveDocumentService: (serviceId: DocumentServiceId, input: SaveDocumentServiceInput) => Promise<DocumentServicesSettings>;
       DbInitTables: () => Promise<void>; // 新增初始化数据库表方法
 
       //系统路径
@@ -80,7 +83,8 @@ declare global {
       docAdoptOutput: (payload: { task_id: string; kind: string; backend_name: string }) => Promise<{ ok: boolean; error?: string }>;
       docCommitPdf: (payload: { taskId: string; history: Record<string, unknown> }) => Promise<{ ok: boolean; data?: { historyId: number; business: string; outputPaths: Array<{ kind: string; relative_path: string }> }; error?: string }>;
       docCommitOcr: (payload: { taskId: string; history: Record<string, unknown> }) => Promise<{ ok: boolean; data?: { historyId: number; business: string; outputPaths: Array<{ kind: string; relative_path: string }> }; error?: string }>;
-      docDuplicateWarnings: (payload: { assetUid?: string; md5?: string; biz: 'pdf' | 'ocr' }) => Promise<{ ok: boolean; data?: { asset_uid: string; histories: Array<Record<string, unknown>> }; error?: string }>;
+      docDuplicateWarnings: (payload: { assetUid?: string; md5?: string; biz: 'pdf' | 'ocr' }) => Promise<{ ok: boolean; data?: { asset_uid: string; histories: Array<{ id: number; biz: string; platformName: string; modelName: string; sourceLanguage: string; targetLanguage: string; translationEngine: string; totalPages: number; createdAt: string; snapshot_json: string; preview_kinds?: Array<'mono' | 'dual'> }> }; error?: string }>;
+      docRelatedHistories: (payload: { historyId: number }) => Promise<{ ok: boolean; data?: { historyId: number; biz: 'pdf' | 'ocr'; resolved: boolean; histories: Array<{ id: number; biz: string; platformName: string; modelName: string; sourceLanguage: string; targetLanguage: string; translationEngine: string; totalPages: number; createdAt: string; snapshot_json: string; preview_kinds?: Array<'mono' | 'dual'> }> }; error?: string }>;
       docHistoryKind: (payload: { historyId: number }) => Promise<'new' | 'legacy' | 'retry-original' | 'missing'>;
       docRetryPendingDeletion: (payload: { historyId: number }) => Promise<{ ok: boolean; done: boolean; error?: string }>;
       docOpenRecord: (payload: { historyId: number; kind: 'docx' }) => Promise<{ ok: boolean; error?: string }>;

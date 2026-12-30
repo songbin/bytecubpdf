@@ -1,0 +1,46 @@
+{
+  "title": "文档服务",
+  "description": "统一管理用于 OCR、文档解析等能力的外部服务。",
+  "status": {
+    "enabled": "已启用",
+    "disabled": "未启用",
+    "unsaved": "有未保存的更改"
+  },
+  "loadError": "文档服务设置加载失败",
+  "retry": "重新加载",
+  "mineru": {
+    "name": "MinerU",
+    "category": "文档解析",
+    "description": "将 PDF、图片等文档解析为 Markdown、JSON 等结构化内容。",
+    "enable": {
+      "label": "启用 MinerU",
+      "description": "开启后可在文档解析流程中使用此服务；关闭后保留已有配置。"
+    },
+    "baseUrl": {
+      "label": "服务地址",
+      "placeholder": "https://mineru.net/api/v4",
+      "helper": "官方在线服务请保持默认地址；自建服务请填写可访问的 API 根地址。",
+      "reset": "恢复默认",
+      "invalid": "请输入有效的 http:// 或 https:// 服务地址，且不要包含查询参数或账号信息"
+    },
+    "apiKey": {
+      "label": "API Token",
+      "placeholder": "粘贴 MinerU API Token（自建服务可留空）",
+      "savedPlaceholder": "已保存，留空则保持不变；输入新 Token 可替换",
+      "clearedPlaceholder": "已清除已保存的 Token，保存后生效",
+      "helper": "使用官方在线服务时必填；自建服务未开启鉴权时可留空。Token 仅保存在本机。",
+      "clearHelper": "保存后将从本机配置中移除已保存的 Token。",
+      "saved": "已保存",
+      "clear": "清除",
+      "required": "启用官方 MinerU 在线服务时需要填写 API Token",
+      "tooLong": "API Token 长度超出允许范围"
+    },
+    "actions": {
+      "save": "保存设置"
+    },
+    "messages": {
+      "saveSuccess": "MinerU 服务设置已保存",
+      "saveError": "MinerU 服务设置保存失败，请稍后重试"
+    }
+  }
+}

@@ -49,6 +49,8 @@ export interface HistoryDuplicatesRow {
   totalPages: number
   createdAt: string
   snapshot_json: string
+  /** Read-only previews that currently resolve to a real output file. */
+  preview_kinds: Array<'mono' | 'dual'>
 }
 
 export interface DuplicateWarning {
@@ -1354,12 +1356,115 @@ export class DocumentAssetService {
           id: old.id, biz: old.biz, platformName: old.platformName, modelName: old.modelName,
           sourceLanguage: old.sourceLanguage, targetLanguage: old.targetLanguage,
           translationEngine: old.translationEngine, totalPages: old.totalPages, createdAt: old.createdAt,
-          snapshot_json: '',
+          snapshot_json: '', preview_kinds: [],
         })
       }
     }
     rows.sort((a, b) => String(b.createdAt ?? '').localeCompare(String(a.createdAt ?? '')) || Number(b.id) - Number(a.id))
-    return { asset_uid: asset.asset_uid, histories: rows }
+    return { asset_uid: asset.asset_uid, histories: await this.attachPreviewKinds(rows) }
+  }
+
+  /**
+   * The warning/popover lists are shortcuts to existing work. Advertise only PDF outputs that the bounded
+   * reader can actually resolve now; never expose their paths or trust renderer-provided paths.
+   */
+  private async attachPreviewKinds(rows: HistoryDuplicatesRow[]): Promise<HistoryDuplicatesRow[]> {
+    return Promise.all(rows.map(async row => {
+      const preview_kinds: Array<'mono' | 'dual'> = []
+      if (row.biz === 'pdf') {
+        for (const kind of ['mono', 'dual'] as const) {
+          try {
+            if ((await this.readForRecord(row.id, kind)).path) preview_kinds.push(kind)
+          } catch { /* Unresolvable output is omitted, not reported as an available preview. */ }
+        }
+      }
+      return { ...row, preview_kinds }
+    }))
+  }
+
+  /**
+   * All successful histories of the SAME original as one record, for the history-page version navigator.
+   * New records resolve through their registered asset; legacy rows are grouped by real byte comparison,
+   * never by file name. When identity cannot be verified only the record itself is listed (resolved=false).
+   */
+  async relatedHistories(historyId: number): Promise<{ historyId: number; biz: Biz; resolved: boolean; histories: HistoryDuplicatesRow[] }> {
+    const row = await this.db.get<{ ext1: string; sourceFile: string; ext2: string }>(
+      `SELECT ext1, sourceFile, ext2 FROM translate_history WHERE id = ?`, historyId,
+    )
+    if (!row) throw new Error('记录不存在')
+    const biz: Biz = row.ext1 === 'ocr' ? 'ocr' : 'pdf'
+    const ref = await this.db.get<{ asset_uid: string }>(`SELECT asset_uid FROM history_asset_refs WHERE history_id = ?`, historyId)
+    let warnings: DuplicateWarning | null = null
+    if (ref) {
+      warnings = await this.duplicateWarnings(ref.asset_uid, biz)
+    } else {
+      const root = biz === 'ocr' && row.ext2 === 'image' ? this.opts.ocrImageDir : this.opts.uploadDir
+      const own = await this.legacyRead(root, row.sourceFile)
+      let digest: FileDigest | null = null
+      if (own.path) {
+        try { digest = await hashFile(own.path) } catch { digest = null }
+      }
+      if (digest) {
+        const asset = await this.db.get<AssetRow>(
+          `SELECT asset_uid FROM document_assets WHERE md5 = ? AND byte_size = ? AND sha256 = ?`,
+          digest.md5, digest.byteSize, digest.sha256,
+        )
+        if (asset) warnings = await this.duplicateWarnings(asset.asset_uid, biz)
+      }
+      if (!warnings) warnings = await this.groupLegacyByBytes(historyId, biz, digest)
+    }
+    const current: HistoryDuplicatesRow = {
+      id: historyId, biz, platformName: '', modelName: '', translationEngine: '',
+      sourceLanguage: '', targetLanguage: '', totalPages: 0, createdAt: '', snapshot_json: '', preview_kinds: [],
+    }
+    if (!warnings.histories.some(entry => entry.id === historyId)) warnings.histories.unshift(current)
+    warnings.histories.sort((a, b) => String(b.createdAt ?? '').localeCompare(String(a.createdAt ?? '')) || Number(b.id) - Number(a.id))
+    return { historyId, biz, resolved: warnings.histories.length > 1 || Boolean(ref), histories: warnings.histories }
+  }
+
+  /** Legacy rows share an identity only when their stored files compare byte-identical (bounded: size gate first). */
+  private async groupLegacyByBytes(historyId: number, biz: Biz, digest: FileDigest | null): Promise<DuplicateWarning> {
+    const rows = await this.db.all<Array<{ id: number; sourceFile: string; ext2: string; platformName: string; modelName: string; translationEngine: string; sourceLanguage: string; targetLanguage: string; totalPages: number; createdAt: string }>>(
+      `SELECT th.id, th.sourceFile, th.ext2, th.platformName, th.modelName, th.translationEngine,
+              th.sourceLanguage, th.targetLanguage, th.totalPages, th.createdAt
+       FROM translate_history th
+       LEFT JOIN history_asset_refs ref ON ref.history_id = th.id
+       WHERE (th.ext1 = ? OR (? = 'pdf' AND th.ext1 = '')) AND ref.history_id IS NULL
+       ORDER BY th.createdAt DESC, th.id DESC`,
+      biz, biz,
+    )
+    const verified = new Map<string, boolean>()
+    const matched: HistoryDuplicatesRow[] = []
+    for (const old of rows) {
+      const isSelf = old.id === historyId
+      if (!isSelf && !digest) continue // Without verifiable own bytes, no other row can be grouped with it.
+      const root = biz === 'ocr' && old.ext2 === 'image' ? this.opts.ocrImageDir : this.opts.uploadDir
+      const candidate = await this.legacyRead(root, old.sourceFile)
+      let matches = isSelf
+      if (!isSelf && candidate.path) {
+        if (!verified.has(candidate.path)) {
+          try {
+            const stat = await fs.lstat(candidate.path)
+            if (stat.isFile() && !stat.isSymbolicLink() && stat.size === digest!.byteSize) {
+              const other = await hashFile(candidate.path)
+              matches = other.md5 === digest!.md5 && other.sha256 === digest!.sha256
+            }
+          } catch { matches = false }
+          verified.set(candidate.path, matches)
+        } else {
+          matches = verified.get(candidate.path) ?? false
+        }
+      }
+      if (matches || isSelf) {
+        matched.push({
+          id: old.id, biz, platformName: old.platformName, modelName: old.modelName,
+          sourceLanguage: old.sourceLanguage, targetLanguage: old.targetLanguage,
+          translationEngine: old.translationEngine, totalPages: old.totalPages, createdAt: old.createdAt,
+          snapshot_json: '', preview_kinds: [],
+        })
+      }
+    }
+    return { asset_uid: '', histories: matched }
   }
 
   // ============================ deletion ============================

@@ -6,9 +6,11 @@ import zhPdfts from './locales/zh-cn/pdfts.json'
 import zhSettingsLeftside from './locales/zh-cn/settings/leftside.json'
 import zhSettingsStorage from './locales/zh-cn/settings/storage.json'
 import zhSettingsModel from './locales/zh-cn/settings/model.json'
+import zhSettingsDocumentServices from './locales/zh-cn/settings/documentServices.json'
 import enSettingsLeftside from './locales/en-us/settings/leftside.json'
 import enSettingsStorage from './locales/en-us/settings/storage.json'
 import enSettingsModel from './locales/en-us/settings/model.json'
+import enSettingsDocumentServices from './locales/en-us/settings/documentServices.json'
 
 
 
@@ -23,7 +25,8 @@ export const i18n = createI18n({
       settings: {
         leftside:enSettingsLeftside,
         storage: enSettingsStorage,
-        model: enSettingsModel
+        model: enSettingsModel,
+        documentServices: enSettingsDocumentServices
       }
     },
     'zh-cn': {
@@ -32,7 +35,8 @@ export const i18n = createI18n({
       settings: {
         leftside:zhSettingsLeftside,
         storage: zhSettingsStorage,
-        model: zhSettingsModel
+        model: zhSettingsModel,
+        documentServices: zhSettingsDocumentServices
       }
     }
   }

@@ -3,6 +3,12 @@ import * as path from 'path';
 import { app } from 'electron'; 
 // import  BuildPath  from '@/main/core/BuildPath';
 import {STORAGE_CONFIG, DB_CONFIG} from '@/shared/constants/dfconstants'
+import {
+    applyDocumentServiceUpdate,
+    getDocumentServicesSnapshot,
+    type DocumentServicesSettings,
+    type DocumentServiceErrorCode,
+} from '@/shared/documentServices'
 class ConfigService {
     private configPath: string;
     private config: any;
@@ -54,6 +60,37 @@ class ConfigService {
         }
     }
 
+    public getDocumentServicesSettings(): DocumentServicesSettings {
+        this.loadConfig();
+        return getDocumentServicesSnapshot(this.get('documentServices'));
+    }
+
+    /**
+     * Persists a validated document-service configuration. Only whitelisted
+     * fields are written by applyDocumentServiceUpdate; the plaintext token is
+     * kept in the main-process config and is never returned to the renderer.
+     */
+    public saveDocumentServiceSettings(serviceId: unknown, input: unknown): DocumentServicesSettings {
+        this.loadConfig();
+        const currentConfig = this.config && typeof this.config === 'object' && !Array.isArray(this.config)
+            ? this.config
+            : {};
+        const result = applyDocumentServiceUpdate(
+            currentConfig.documentServices,
+            serviceId,
+            input,
+        );
+        if (!result.ok) {
+            const error = new Error(result.error) as Error & { code?: DocumentServiceErrorCode };
+            error.code = result.error;
+            throw error;
+        }
+
+        this.config = { ...currentConfig, documentServices: result.services };
+        this.saveConfigStrict();
+        return result.snapshot;
+    }
+
     private loadConfig() {
         try {
             // 读取配置文件内容
@@ -74,6 +111,23 @@ class ConfigService {
             fs.writeFileSync(this.configPath, data, 'utf8');
         } catch (error) {
             console.error('Failed to save config:', error);
+        }
+    }
+
+    private saveConfigStrict() {
+        const data = JSON.stringify(this.config, null, 2);
+        const tempPath = `${this.configPath}.tmp`;
+        try {
+            fs.writeFileSync(tempPath, data, 'utf8');
+            fs.renameSync(tempPath, this.configPath);
+        } catch (error) {
+            try {
+                if (fs.existsSync(tempPath)) fs.unlinkSync(tempPath);
+            } catch {
+                // 保留原始保存错误
+            }
+            console.error('Failed to save config:', error);
+            throw new Error('config_save_failed');
         }
     }
 

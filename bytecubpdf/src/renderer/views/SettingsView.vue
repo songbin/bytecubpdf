@@ -27,6 +27,7 @@ import SettingsLeftSide from '@/renderer/components/settings/SettingsLeftSide.vu
 import StorageSettings from '@/renderer/components/settings/StorageSettings.vue' 
 import ModelSettings from '@/renderer/components/settings/ModelSettings.vue' 
 import AssistantSettings from '@/renderer/components/settings/AssistantSettings.vue'
+import DocumentServiceSettings from '@/renderer/components/settings/DocumentServiceSettings.vue'
 
 // 当前激活的面板
 const activePanel = ref('model')
@@ -41,6 +42,8 @@ watch(() => route.name,
       activePanel.value = 'model'
     } else if (name === 'StorageSettings') {
       activePanel.value = 'storage'
+    } else if (name === 'DocumentServicesSettings') {
+      activePanel.value = 'document'
     }
   },
   { immediate: true }
@@ -49,10 +52,8 @@ watch(() => route.name,
 //监听query参数，自动切换到对应面板
 watch(() => route.query.panel,
   (panel) => {
-    if (panel && ['storage', 'model', 'assistant'].includes(panel as string)) {
+    if (panel && ['storage', 'model', 'document', 'assistant'].includes(panel as string)) {
       activePanel.value = panel as string
-    } else {
-      activePanel.value = 'model'
     }
   },
   { immediate: true }
@@ -63,6 +64,7 @@ const activeComponent = computed(() => {
   return {
     storage: StorageSettings,
     model: ModelSettings, 
+    document: DocumentServiceSettings,
     assistant: AssistantSettings
   }[activePanel.value]
 })
