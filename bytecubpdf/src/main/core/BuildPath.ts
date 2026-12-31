@@ -96,6 +96,15 @@ class BuildPath {
         return usePath;
     }
 
+    //# 论文精读解析结果（MinerU zip 结果包与解包目录）
+    static getReadResultDirPath(): string {
+        const usePath = path.join(BuildPath.getRootPath(), STORAGE_CONFIG.cachedir, STORAGE_CONFIG.file, STORAGE_CONFIG.read_result_dir);
+        if (!fs.existsSync(usePath)) {
+            fs.mkdirSync(usePath, { recursive: true });
+        }
+        return usePath;
+    }
+
     static getLogDirPath(): string {
         let basePath: string;
         if (process.env.NODE_ENV === 'production') {

@@ -30,6 +30,8 @@
       "clearedPlaceholder": "Saved token will be removed after saving",
       "helper": "Required for the official hosted service. Optional for self-hosted services without authentication. The token is stored only on this device.",
       "clearHelper": "Saving will remove the stored token from this device's configuration.",
+      "guideHint": "Need a MinerU account?",
+      "guide": "Read the sign-up and Token guide",
       "saved": "Saved",
       "clear": "Clear",
       "required": "An API Token is required when enabling the official MinerU hosted service",
@@ -40,7 +42,8 @@
     },
     "messages": {
       "saveSuccess": "MinerU settings saved",
-      "saveError": "Failed to save MinerU settings. Please try again."
+      "saveError": "Failed to save MinerU settings. Please try again.",
+      "openGuideError": "Could not open the MinerU guide. Please try again."
     }
   }
 }

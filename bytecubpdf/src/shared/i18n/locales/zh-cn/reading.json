@@ -1,0 +1,116 @@
+{
+  "entry": {
+    "cardTitle": "论文精读",
+    "cardDesc": "从看懂到讲清楚",
+    "cardLine1": "1. PDF 一键解析为可引用底稿",
+    "cardLine2": "2. 带出处的问答与精读卡"
+  },
+  "upload": {
+    "drag": "点击或拖入 PDF 开始精读",
+    "hint": "解析由文档服务（MinerU）完成，仅支持 PDF 文件",
+    "serviceDisabled": "MinerU 文档服务未启用或未配置 API Token",
+    "goSettings": "去设置",
+    "submitted": "解析任务已提交，可在左侧查看进度",
+    "stageFailed": "文件登记失败",
+    "verifyFailed": "文件校验失败"
+  },
+  "list": {
+    "title": "精读记录",
+    "new": "新建精读",
+    "empty": "还没有精读记录",
+    "delete": "删除",
+    "deleteConfirm": "删除该精读记录？解析内容将一并删除，原文与翻译记录不受影响。",
+    "deleted": "已删除",
+    "parseFailed": "解析失败",
+    "cancelled": "解析已取消",
+    "unknown": "解析结果未知，请确认服务状态后解除保护",
+    "release": "确认已停止并解除保护",
+    "cancel": "取消",
+    "pagesUnit": "页",
+    "goalPrefix": "目标",
+    "resume": "续读",
+    "colUpdatedAt": "最近阅读"
+  },
+  "leftside": {
+    "readTab": "精读",
+    "parseTab": "解析",
+    "readMain": "我要精读",
+    "readList": "精读记录",
+    "parseList": "解析记录"
+  },
+  "dupHint": "该 PDF 已解析过，重复解析将再次消耗 MinerU 额度。已有",
+  "dupContinue": "继续解析",
+  "dupCancel": "取消",
+  "parse": {
+    "empty": "暂无解析记录",
+    "open": "打开",
+    "stateDone": "已完成",
+    "stateFailed": "失败",
+    "stateCancelling": "取消中",
+    "stateRunning": "解析中",
+    "statePrepared": "已排队",
+    "stateAdopting": "保存中",
+    "refresh": "刷新",
+    "colFile": "文件",
+    "colState": "状态",
+    "colTime": "时间",
+    "colError": "失败原因",
+    "colActions": "操作",
+    "deleteTaskOnly": "仅成功记录支持删除；失败任务记录保留供回溯"
+  },
+  "progress": {
+    "upload": "上传中",
+    "queued": "排队中",
+    "parsing": "解析中",
+    "downloading": "下载结果"
+  },
+  "goals": ["判断值不值得读", "读懂方法和证据", "能讲给导师听", "为复现做准备"],
+  "map": {
+    "steps": ["看地图", "拆着读", "讲出来", "带走精读卡"],
+    "goalTitle": "阅读目标",
+    "pagesTitle": "页面导航",
+    "cardBtn": "精读卡"
+  },
+  "reader": {
+    "tabDraft": "底稿",
+    "tabSource": "原文",
+    "tabCompare": "对照",
+    "pageBadge": "p.{n}",
+    "noDraft": "解析内容缺失，可从记录中重新解析",
+    "loading": "底稿加载中…",
+    "explain": "解释",
+    "translate": "翻译",
+    "role": "这段的作用",
+    "example": "举个例子",
+    "translateBtn": "译",
+    "translating": "翻译中…",
+    "selectFirst": "请先在上方选择用于翻译的模型"
+  },
+  "assistant": {
+    "title": "精读助教",
+    "placeholder": "问点什么…（ENTER 发送，SHIFT+ENTER 换行）",
+    "stop": "停止",
+    "needModel": "请先选择平台和模型",
+    "empty": "可以问：这一节在回答什么问题？这个公式在做什么？",
+    "citationHint": "回答中的【p.N】可点击跳转到原文对应页"
+  },
+  "card": {
+    "title": "精读卡",
+    "save": "保存",
+    "export": "导出 Markdown",
+    "saved": "精读卡已保存",
+    "exported": "精读卡已导出",
+    "exportFailed": "导出失败",
+    "fields": {
+      "question": "研究问题",
+      "method": "方法",
+      "evidence": "证据与结果",
+      "limitation": "局限",
+      "relation": "与我的关系",
+      "notes": "我的笔记"
+    }
+  },
+  "errors": {
+    "common": "操作失败"
+  }
+}

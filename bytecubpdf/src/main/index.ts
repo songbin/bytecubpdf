@@ -34,6 +34,7 @@ async function setupDocumentServices() {
     ocrResultMdDir: BuildPath.getupload_ocr_result_md_folderDirPath(),
     ocrResultDocxDir: BuildPath.getupload_ocr_result_docx_folderDirPath(),
     ocrImageDir: BuildPath.getupload_ocr_image_folderDirPath(),
+    readResultDir: BuildPath.getReadResultDirPath(),
   })
   const notes = await documentAssetService.recoveryScan()
   if (notes.length) console.log('[document] 启动恢复:', notes.join('; '))

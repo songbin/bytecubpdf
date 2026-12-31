@@ -10,6 +10,9 @@
     <n-button  circle @click="router.push({ name: 'PdfTranslate' })">
       <n-icon size="20"><Document /></n-icon>
     </n-button>
+    <n-button circle @click="router.push({ name: 'PaperReading' })">
+      <n-icon size="20"><Book /></n-icon>
+    </n-button>
     <!-- <n-button  circle >
       <n-icon size="20"><BlockStorageAlt /></n-icon>
     </n-button> -->
@@ -18,7 +21,7 @@
 
 <script lang="ts" setup>
 import { onMounted } from 'vue'
-import {Document,ChatBot,Home} from '@vicons/carbon'
+import {Document,ChatBot,Home,Book} from '@vicons/carbon'
 import {NButton, NIcon, NFlex} from 'naive-ui'
 import { useRouter } from 'vue-router' // 新增路由导入
 

@@ -36,12 +36,9 @@
   
   <script lang="ts" setup>
   import { ref, onMounted, watch } from 'vue'
-  import { marked } from 'marked'
-  import katex from 'katex'
-  import 'katex/dist/katex.min.css'
-  import DOMPurify from 'dompurify'
-import { NButton, NIcon, NSpin, NAlert,useMessage } from 'naive-ui'
+  import { NButton, NIcon, NSpin, NAlert,useMessage } from 'naive-ui'
   import { XMarkdown  } from 'vue-element-plus-x'
+  import { renderFullMarkdown } from '@/renderer/utils/paperMarkdown'
   defineOptions({
   name: 'MarkdownView'
 })
@@ -95,14 +92,10 @@ import { NButton, NIcon, NSpin, NAlert,useMessage } from 'naive-ui'
       }
       content = read.text
   
-      // 转换Markdown为HTML
-      const parsedContent = await marked.parse(content, { gfm: true })
-// 渲染LaTeX公式
-const renderedContent = parsedContent
-  .replace(/\$\$(.*?)\$\$/g, (match, p1) => katex.renderToString(p1, { displayMode: true }))
-  .replace(/\$(.*?)\$/g, (match, p1) => katex.renderToString(p1, { displayMode: false }))
-      const sanitized = DOMPurify.sanitize(renderedContent)
-      if (sequence === readSequence) htmlContent.value = sanitized
+      // 方案 B 管线渲染：remark/rehype-katex（AST 层定界），货币符号不再误伤；
+      // HTML 表格直通；公式错误降级为 code 原文。
+      const rendered = await renderFullMarkdown(content, '')
+      if (sequence === readSequence) htmlContent.value = rendered
     } catch (err) {
       if (sequence === readSequence) error.value = err instanceof Error ? err.message : '加载失败'
     } finally {

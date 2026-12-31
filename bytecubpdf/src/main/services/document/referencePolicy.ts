@@ -5,10 +5,11 @@
 
 import type { TaskState } from './taskState'
 import { blocksOriginalRemoval } from './taskState'
+import type { Biz } from '@/shared/bizTypes'
 
 export interface AssetReference {
   historyId: number
-  biz: 'pdf' | 'ocr'
+  biz: Biz
 }
 
 export interface AssetLease {

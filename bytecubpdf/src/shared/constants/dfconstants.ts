@@ -20,6 +20,7 @@ export const STORAGE_CONFIG = {
     upload_ocr_image_folder : 'upload_ocr_img', //# OCR识别的上传图片文件存储路径
     upload_ocr_result_md_folder : 'upload_ocr_result_md', //# OCR识别结果，markdown格式的存储路径
     upload_ocr_result_docx_folder : 'upload_ocr_result_docx', //# OCR识别结果，docx格式的存储路径
+    read_result_dir : 'read', //# 论文精读解析结果（zip 结果包与解包目录）存储路径
 
     logdir: 'logs', // root/cachedir/logs日志目录名称
 }

@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import {LogLevel,FileDownloadItem,DownloadProgress} from '@/shared/constants/dfconstants'
 import type { DocumentServiceId, DocumentServicesSettings, SaveDocumentServiceInput } from '@/shared/documentServices'
+import type { Biz } from '@/shared/bizTypes'
 // 添加点击事件监听器防止事件冒泡问题
 // document.addEventListener('click', (e) => {
 //   e.stopPropagation()
@@ -74,11 +75,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
   setUpgradeStatus: (status: boolean, filePath: string) => ipcRenderer.invoke('upgrade:setStatus', status, filePath),
   
   // 文档资产（主进程拥有文件生命周期，renderer 不再持有任意删除/读取能力）
-  docStage: (payload: { filePath: string; displayName: string; biz: 'pdf' | 'ocr' }) =>
+  docStage: (payload: { filePath: string; displayName: string; biz: Biz }) =>
     ipcRenderer.invoke('doc:stage', payload),
-  docVerify: (payload: { handle: string; displayName: string; biz: 'pdf' | 'ocr' }) =>
+  docVerify: (payload: { handle: string; displayName: string; biz: Biz }) =>
     ipcRenderer.invoke('doc:verify', payload),
-  docPrepare: (payload: { handle: string; assetUid?: string; displayName: string; biz: 'pdf' | 'ocr'; snapshot: unknown }) =>
+  docPrepare: (payload: { handle: string; assetUid?: string; displayName: string; biz: Biz; snapshot: unknown }) =>
     ipcRenderer.invoke('doc:prepare', payload),
   docRunning: (payload: { taskId: string; backendTaskId: string }) =>
     ipcRenderer.invoke('doc:running', payload),
@@ -86,7 +87,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   docCancelled: (payload: { taskId: string }) => ipcRenderer.invoke('doc:cancelled', payload),
   docFailed: (payload: { taskId: string; error: string }) => ipcRenderer.invoke('doc:failed', payload),
   docUnknown: (payload: { taskId: string; error: string }) => ipcRenderer.invoke('doc:unknown', payload),
-  docReleaseUnsettled: (payload: { taskId: string; biz: 'ocr' | 'pdf'; explicitConfirmed: true }) =>
+  docReleaseUnsettled: (payload: { taskId: string; biz: Biz; explicitConfirmed: true }) =>
     ipcRenderer.invoke('doc:release-unsettled', payload),
   docAdoptOutput: (payload: { task_id: string; kind: string; backend_name: string }) =>
     ipcRenderer.invoke('doc:adopt-output', payload),
@@ -94,7 +95,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.invoke('doc:commit-pdf', payload),
   docCommitOcr: (payload: { taskId: string; history: Record<string, unknown> }) =>
     ipcRenderer.invoke('doc:commit-ocr', payload),
-  docDuplicateWarnings: (payload: { assetUid?: string; md5?: string; biz: 'pdf' | 'ocr' }) =>
+  docDuplicateWarnings: (payload: { assetUid?: string; md5?: string; biz: Biz }) =>
     ipcRenderer.invoke('doc:duplicate-warnings', payload),
   docRelatedHistories: (payload: { historyId: number }) =>
     ipcRenderer.invoke('doc:related-histories', payload),
@@ -115,15 +116,35 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.invoke('doc:open-record', payload),
   docDiscardStaging: (payload: { handle: string }) =>
     ipcRenderer.invoke('doc:discard-staging', payload),
-  docRestoreCandidate: (payload: { handle: string; biz: 'pdf' | 'ocr' }) =>
+  docRestoreCandidate: (payload: { handle: string; biz: Biz }) =>
     ipcRenderer.invoke('doc:restore-candidate', payload),
-  docRestoreOriginal: (payload: { handle: string; assetUid: string; biz?: 'pdf' | 'ocr' }) =>
+  docRestoreOriginal: (payload: { handle: string; assetUid: string; biz?: Biz }) =>
     ipcRenderer.invoke('doc:restore-original', payload),
   docOriginalInfo: (payload: { assetUid: string }) => ipcRenderer.invoke('doc:original-info', payload),
   docTaskExists: (payload: { taskId: string }) => ipcRenderer.invoke('doc:task-exists', payload),
   docCleanupFinished: (payload: { taskId: string }) => ipcRenderer.invoke('doc:cleanup-finished', payload),
-  docUnsettledBizTasks: (payload: { biz: 'pdf' | 'ocr' }) =>
+  docUnsettledBizTasks: (payload: { biz: Biz }) =>
     ipcRenderer.invoke('doc:unsettled-biz-tasks', payload),
+  // 论文精读（read biz）：解析编排与底稿读取全部经主进程受控通道
+  docReadParse: (payload: { taskId: string }) => ipcRenderer.invoke('doc:read-parse', payload),
+  docListReadHistories: (payload: { page?: number; pageSize?: number }) =>
+    ipcRenderer.invoke('doc:list-read-histories', payload),
+  docListReadParseTasks: (payload: { limit?: number }) => ipcRenderer.invoke('doc:list-read-parse-tasks', payload),
+  docReadContent: (payload: { historyId: number }) => ipcRenderer.invoke('doc:read-content', payload),
+  docGetReadProgress: (payload: { historyId: number }) => ipcRenderer.invoke('doc:read-get-progress', payload),
+  docUpdateReadProgress: (payload: { historyId: number; patch: { goal?: string; progressStep?: number; progressDetail?: unknown; readingCard?: unknown } }) =>
+    ipcRenderer.invoke('doc:read-update-progress', payload),
+  docExportReadCard: (payload: { historyId: number }) => ipcRenderer.invoke('doc:read-export-card', payload),
+  onDocReadProgress: (callback: (payload: { taskId: string; progress: number; message: string }) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, payload: { taskId: string; progress: number; message: string }) => callback(payload)
+    ipcRenderer.on('doc:read-progress', listener)
+    return () => { ipcRenderer.removeListener('doc:read-progress', listener) }
+  },
+  onDocReadCompleted: (callback: (payload: { taskId: string; ok: boolean; historyId?: number; cancelled?: boolean; error?: string }) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, payload: { taskId: string; ok: boolean; historyId?: number; cancelled?: boolean; error?: string }) => callback(payload)
+    ipcRenderer.on('doc:read-completed', listener)
+    return () => { ipcRenderer.removeListener('doc:read-completed', listener) }
+  },
   onDocCommitted: (callback: (payload: { business: string; historyId: number }) => void) => {
     const listener = (_event: Electron.IpcRendererEvent, payload: { business: string; historyId: number }) => callback(payload)
     ipcRenderer.on('doc:committed', listener)
@@ -134,8 +155,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.on('doc:deleted', listener)
     return () => { ipcRenderer.removeListener('doc:deleted', listener) }
   },
-  onDocTaskReleased: (callback: (payload: { taskId: string; biz: 'ocr' | 'pdf' }) => void) => {
-    const listener = (_event: Electron.IpcRendererEvent, payload: { taskId: string; biz: 'ocr' | 'pdf' }) => callback(payload)
+  onDocTaskReleased: (callback: (payload: { taskId: string; biz: Biz }) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, payload: { taskId: string; biz: Biz }) => callback(payload)
     ipcRenderer.on('doc:task-released', listener)
     return () => { ipcRenderer.removeListener('doc:task-released', listener) }
   },

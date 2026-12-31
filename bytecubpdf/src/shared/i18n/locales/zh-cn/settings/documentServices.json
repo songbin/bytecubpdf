@@ -30,6 +30,8 @@
       "clearedPlaceholder": "已清除已保存的 Token，保存后生效",
       "helper": "使用官方在线服务时必填；自建服务未开启鉴权时可留空。Token 仅保存在本机。",
       "clearHelper": "保存后将从本机配置中移除已保存的 Token。",
+      "guideHint": "还没有 MinerU 账号？",
+      "guide": "查看注册及获取 Token 教程",
       "saved": "已保存",
       "clear": "清除",
       "required": "启用官方 MinerU 在线服务时需要填写 API Token",
@@ -40,7 +42,8 @@
     },
     "messages": {
       "saveSuccess": "MinerU 服务设置已保存",
-      "saveError": "MinerU 服务设置保存失败，请稍后重试"
+      "saveError": "MinerU 服务设置保存失败，请稍后重试",
+      "openGuideError": "无法打开 MinerU 教程链接，请稍后重试"
     }
   }
 }

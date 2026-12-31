@@ -4,7 +4,9 @@
  * carry credentials, term content, assistant prompt text — is dropped.
  */
 
-export type SnapshotBiz = 'pdf' | 'ocr'
+import type { Biz } from '@/shared/bizTypes'
+
+export type SnapshotBiz = Biz
 
 const PDF_WHITELIST: readonly string[] = [
   'engine',
@@ -32,6 +34,13 @@ const OCR_WHITELIST: readonly string[] = [
   'enable_convert',
 ]
 
+const READ_WHITELIST: readonly string[] = [
+  'parse_service',
+  'parse_version',
+  'parse_language',
+  'parse_enable_formula',
+]
+
 // 防御性检查：白名单内的键都不含凭据/原文；若未来误加敏感键会在此被剔除。
 // 注意不能匹配 "term"/"prompt"/"url"：术语开关/数量、助手名称属于业务批准的展示白名单。
 const FORBIDDEN_KEY = /(api.?key|secret|token|credential|password)/i
@@ -43,7 +52,7 @@ function plainScalar(value: unknown): string | number | boolean | null {
 }
 
 export function sanitizeSnapshot(biz: SnapshotBiz, raw: unknown): Record<string, unknown> {
-  const whitelist = biz === 'pdf' ? PDF_WHITELIST : OCR_WHITELIST
+  const whitelist = biz === 'pdf' ? PDF_WHITELIST : biz === 'read' ? READ_WHITELIST : OCR_WHITELIST
   const out: Record<string, unknown> = {}
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out
   for (const key of whitelist) {
@@ -54,38 +63,3 @@ export function sanitizeSnapshot(biz: SnapshotBiz, raw: unknown): Record<string,
   }
   return out
 }
-
-export interface SnapshotLine {
-  labelKey: string
-  value: string
-}
-
-/** Human-readable lines for the duplicate warning; never includes credentials. */
-export function snapshotSummaryLines(snapshot: Record<string, unknown>): SnapshotLine[] {
-  const lines: SnapshotLine[] = []
-  const row = (labelKey: string, value: unknown, fallback: string = '-') => {
-    const text = value === null || value === undefined || value === '' ? fallback : String(value)
-    lines.push({ labelKey, value: text })
-  }
-  if ('engine' in snapshot) row('engine', snapshot.engine)
-  if ('threads' in snapshot) row('threads', snapshot.threads)
-  if ('max_pages' in snapshot && snapshot.max_pages !== 0) row('max_pages', snapshot.max_pages)
-  if ('enable_terms' in snapshot) row('enable_terms', snapshot.enable_terms === true ? 'on' : 'off')
-  if ('terms_count' in snapshot) row('terms_count', snapshot.terms_count)
-  if ('terms_loaded' in snapshot) row('terms_loaded', snapshot.terms_loaded === true ? 'loaded' : 'not-loaded')
-  if ('assistant_name' in snapshot) row('assistant_name', snapshot.assistant_name)
-  if ('enable_dual' in snapshot) row('enable_dual', snapshot.enable_dual === true ? 'on' : 'off')
-  if ('verify_scanned' in snapshot) row('verify_scanned', snapshot.verify_scanned === true ? 'on' : 'off')
-  if ('layout_direction' in snapshot) row('layout_direction', snapshot.layout_direction)
-  return lines
-}
-
-/** Keys considered credential-bearing; used by tests to pin the contract. */
-export const REJECTED_SNAPSHOT_KEYS: readonly string[] = [
-  'apiKey',
-  'base_url',
-  'system_prompt',
-  'term_dict',
-  'cache_dir',
-  'file_path',
-]

@@ -3,9 +3,9 @@
  * the confirmation always describes restoring the registered app copy, never a user folder.
  */
 export interface RecoveryBridge {
-  docVerify(input: { handle: string; displayName: string; biz: 'pdf' | 'ocr' }): Promise<{ ok: boolean; data?: { asset_uid: string }; error?: string } | undefined>
-  docRestoreCandidate(input: { handle: string; biz: 'pdf' | 'ocr' }): Promise<{ ok: boolean; data?: { restoreRequired: boolean; asset_uid?: string; display_name?: string; reason?: string }; error?: string } | undefined>
-  docRestoreOriginal(input: { handle: string; assetUid: string; biz: 'pdf' | 'ocr' }): Promise<{ ok: boolean; data?: { asset_uid: string; relative_path: string; state: string }; error?: string } | undefined>
+  docVerify(input: { handle: string; displayName: string; biz: string }): Promise<{ ok: boolean; data?: { asset_uid: string }; error?: string } | undefined>
+  docRestoreCandidate(input: { handle: string; biz: string }): Promise<{ ok: boolean; data?: { restoreRequired: boolean; asset_uid?: string; display_name?: string; reason?: string }; error?: string } | undefined>
+  docRestoreOriginal(input: { handle: string; assetUid: string; biz: string }): Promise<{ ok: boolean; data?: { asset_uid: string; relative_path: string; state: string }; error?: string } | undefined>
   docDiscardStaging(input: { handle: string }): Promise<{ ok: boolean } | undefined>
 }
 
@@ -16,7 +16,7 @@ export interface RecoveryBridge {
  */
 export async function verifyOrRestoreStaged(
   api: RecoveryBridge,
-  input: { handle: string; displayName: string; biz: 'pdf' | 'ocr' },
+  input: { handle: string; displayName: string; biz: string },
   confirmRestore: (description: string) => Promise<boolean>,
 ): Promise<{ ok: boolean; assetUid?: string; error?: string; restored?: boolean }> {
   let verified: Awaited<ReturnType<RecoveryBridge['docVerify']>>
@@ -42,8 +42,8 @@ export async function verifyOrRestoreStaged(
  * This records a cancelled audit entry with no outputs/history; it never asserts backend cancellation succeeded by itself.
  */
 export async function releaseConfirmedTask(
-  api: { docReleaseUnsettled(input: { taskId: string; biz: 'ocr' | 'pdf'; explicitConfirmed: true }): Promise<{ ok: boolean; error?: string } | undefined> },
-  biz: 'ocr' | 'pdf',
+  api: { docReleaseUnsettled(input: { taskId: string; biz: string; explicitConfirmed: true }): Promise<{ ok: boolean; error?: string } | undefined> },
+  biz: string,
   taskIds: string[],
   confirmRelease: (warning: string) => Promise<boolean>,
 ): Promise<{ ok: boolean; released: boolean; error?: string }> {

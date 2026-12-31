@@ -7,10 +7,12 @@ import zhSettingsLeftside from './locales/zh-cn/settings/leftside.json'
 import zhSettingsStorage from './locales/zh-cn/settings/storage.json'
 import zhSettingsModel from './locales/zh-cn/settings/model.json'
 import zhSettingsDocumentServices from './locales/zh-cn/settings/documentServices.json'
+import zhReading from './locales/zh-cn/reading.json'
 import enSettingsLeftside from './locales/en-us/settings/leftside.json'
 import enSettingsStorage from './locales/en-us/settings/storage.json'
 import enSettingsModel from './locales/en-us/settings/model.json'
 import enSettingsDocumentServices from './locales/en-us/settings/documentServices.json'
+import enReading from './locales/en-us/reading.json'
 
 
 
@@ -22,6 +24,7 @@ export const i18n = createI18n({
     'en-us': {
       common: enCommon,
       pdfts: enPdfts,
+      reading: enReading,
       settings: {
         leftside:enSettingsLeftside,
         storage: enSettingsStorage,
@@ -32,6 +35,7 @@ export const i18n = createI18n({
     'zh-cn': {
       common: zhCommon,
       pdfts: zhPdfts,
+      reading: zhReading,
       settings: {
         leftside:zhSettingsLeftside,
         storage: zhSettingsStorage,

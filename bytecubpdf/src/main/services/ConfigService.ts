@@ -66,6 +66,29 @@ class ConfigService {
     }
 
     /**
+     * Main-process-only MinerU runtime credentials for the read parse client.
+     * The plaintext token never leaves the main process (matches the snapshot
+     * contract in shared/documentServices.ts: snapshot exposes hasApiKey only).
+     */
+    public getMineruRuntimeConfig(): { enabled: boolean; baseUrl: string; apiKey: string } {
+        this.loadConfig();
+        const raw = (this.config && typeof this.config === 'object' && !Array.isArray(this.config)
+            ? this.config
+            : {}) as Record<string, unknown>;
+        const services = (raw.documentServices && typeof raw.documentServices === 'object' && !Array.isArray(raw.documentServices)
+            ? raw.documentServices
+            : {}) as Record<string, unknown>;
+        const mineru = (services.mineru && typeof services.mineru === 'object' && !Array.isArray(services.mineru)
+            ? services.mineru
+            : {}) as Record<string, unknown>;
+        return {
+            enabled: mineru.enabled === undefined ? true : mineru.enabled === true,
+            baseUrl: typeof mineru.baseUrl === 'string' && mineru.baseUrl.trim() ? mineru.baseUrl.trim() : 'https://mineru.net/api/v4',
+            apiKey: typeof mineru.apiKey === 'string' ? mineru.apiKey.trim() : '',
+        };
+    }
+
+    /**
      * Persists a validated document-service configuration. Only whitelisted
      * fields are written by applyDocumentServiceUpdate; the plaintext token is
      * kept in the main-process config and is never returned to the renderer.

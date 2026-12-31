@@ -31,6 +31,16 @@ const routes: Array<RouteRecordRaw> = [
   },
 
   {
+    path: '/read',
+    name: 'PaperReading',
+    component: () => import('@/renderer/views/ReadView.vue'),
+    meta: {
+      title: '论文精读',
+      keepAlive: true
+    }
+  },
+
+  {
     path: '/settings',
     name: 'Settings',
     component: () => import('@/renderer/views/SettingsView.vue'),

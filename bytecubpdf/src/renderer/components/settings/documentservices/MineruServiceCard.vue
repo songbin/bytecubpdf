@@ -11,6 +11,7 @@ import {
   DocumentTextOutline,
   KeyOutline,
   LinkOutline,
+  OpenOutline,
   RefreshOutline,
 } from '@vicons/ionicons5'
 import {
@@ -28,6 +29,7 @@ import {
 
 const { t } = useI18n()
 const message = useMessage()
+const MINERU_GUIDE_URL = 'https://docfable.com/docs/usage/settingsmentor/mineru.html'
 
 const loading = ref(true)
 const loadFailed = ref(false)
@@ -113,6 +115,20 @@ function clearSavedApiKey() {
   clearApiKey.value = true
   form.apiKey = ''
   apiKeyError.value = ''
+}
+
+async function openMineruGuide() {
+  try {
+    const openExternal = window.electronAPI?.openExternal
+    if (typeof openExternal !== 'function') {
+      throw new Error('open_external_unavailable')
+    }
+    const opened = await openExternal(MINERU_GUIDE_URL)
+    if (opened === false) throw new Error('open_external_failed')
+  } catch (error) {
+    console.error('Failed to open MinerU guide:', error instanceof Error ? error.message : 'unknown error')
+    message.error(t('settings.documentServices.mineru.messages.openGuideError'))
+  }
 }
 
 function validateForm(): SaveMineruSettingsInput | null {
@@ -293,6 +309,21 @@ onMounted(loadSettings)
             </n-input>
             <p v-if="apiKeyError" class="field-error">{{ apiKeyError }}</p>
             <p v-else class="field-help">{{ tokenHelper }}</p>
+            <div class="guide-row">
+              <span class="guide-hint">{{ t('settings.documentServices.mineru.apiKey.guideHint') }}</span>
+              <n-button
+                text
+                text-color="#2563eb"
+                size="tiny"
+                class="guide-link"
+                @click="openMineruGuide"
+              >
+                <template #icon>
+                  <n-icon><OpenOutline /></n-icon>
+                </template>
+                {{ t('settings.documentServices.mineru.apiKey.guide') }}
+              </n-button>
+            </div>
           </div>
         </div>
 
@@ -505,6 +536,28 @@ onMounted(loadSettings)
   color: #d03050;
   font-size: 12px;
   line-height: 1.55;
+}
+
+.guide-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 4px;
+  margin-top: 7px;
+  line-height: 1.6;
+}
+
+.guide-hint {
+  color: #8a94a6;
+  font-size: 12px;
+}
+
+.guide-link {
+  padding: 0;
+  font-size: 12px;
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 .field > .field-label {

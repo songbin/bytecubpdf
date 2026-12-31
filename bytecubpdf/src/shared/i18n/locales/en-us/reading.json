@@ -1,0 +1,116 @@
+{
+  "entry": {
+    "cardTitle": "Paper Reading",
+    "cardDesc": "From understanding to explaining",
+    "cardLine1": "1. Parse a PDF into a citable draft",
+    "cardLine2": "2. Grounded Q&A and a reading card"
+  },
+  "upload": {
+    "drag": "Click or drop a PDF to start reading",
+    "hint": "Parsed by the document service (MinerU); PDF only",
+    "serviceDisabled": "MinerU document service is disabled or the API token is missing",
+    "goSettings": "Open settings",
+    "submitted": "Parse task submitted; check progress on the left",
+    "stageFailed": "Failed to register the file",
+    "verifyFailed": "File verification failed"
+  },
+  "list": {
+    "title": "Reading records",
+    "new": "New reading",
+    "empty": "No reading records yet",
+    "delete": "Delete",
+    "deleteConfirm": "Delete this reading record? Parsed content will be removed; the original file and translation records are kept.",
+    "deleted": "Deleted",
+    "parseFailed": "Parse failed",
+    "cancelled": "Parse cancelled",
+    "unknown": "Parse outcome unknown; confirm the service stopped, then release the guard",
+    "release": "Confirm stopped and release",
+    "cancel": "Cancel",
+    "pagesUnit": "pages",
+    "goalPrefix": "Goal",
+    "resume": "Resume",
+    "colUpdatedAt": "Last read"
+  },
+  "leftside": {
+    "readTab": "Read",
+    "parseTab": "Parse",
+    "readMain": "New reading",
+    "readList": "Reading records",
+    "parseList": "Parse tasks"
+  },
+  "dupHint": "This PDF has been parsed before; re-parsing will consume MinerU quota again. Existing",
+  "dupContinue": "Parse again",
+  "dupCancel": "Cancel",
+  "parse": {
+    "empty": "No parse records yet",
+    "open": "Open",
+    "stateDone": "Done",
+    "stateFailed": "Failed",
+    "stateCancelling": "Cancelling",
+    "stateRunning": "Running",
+    "statePrepared": "Queued",
+    "stateAdopting": "Saving",
+    "refresh": "Refresh",
+    "colFile": "File",
+    "colState": "State",
+    "colTime": "Time",
+    "colError": "Error",
+    "colActions": "Actions",
+    "deleteTaskOnly": "Only successful records support deletion; failed task records are kept for tracing"
+  },
+  "progress": {
+    "upload": "Uploading",
+    "queued": "Queued",
+    "parsing": "Parsing",
+    "downloading": "Downloading"
+  },
+  "goals": ["Judge if worth reading", "Understand method & evidence", "Explain to advisor", "Prepare to reproduce"],
+  "map": {
+    "steps": ["Map", "Read", "Explain", "Card"],
+    "goalTitle": "Reading goal",
+    "pagesTitle": "Pages",
+    "cardBtn": "Card"
+  },
+  "reader": {
+    "tabDraft": "Draft",
+    "tabSource": "Source",
+    "tabCompare": "Compare",
+    "pageBadge": "p.{n}",
+    "noDraft": "Parsed content missing; re-parse from the record",
+    "loading": "Loading draft…",
+    "explain": "Explain",
+    "translate": "Translate",
+    "role": "Role of this part",
+    "example": "Give an example",
+    "translateBtn": "译",
+    "translating": "Translating…",
+    "selectFirst": "Select a model for translation first"
+  },
+  "assistant": {
+    "title": "Reading assistant",
+    "placeholder": "Ask something… (ENTER to send, SHIFT+ENTER for newline)",
+    "stop": "Stop",
+    "needModel": "Select a platform and model first",
+    "empty": "Try: what question does this section answer? What does this formula do?",
+    "citationHint": "【p.N】 in answers jumps to the source page"
+  },
+  "card": {
+    "title": "Reading card",
+    "save": "Save",
+    "export": "Export Markdown",
+    "saved": "Card saved",
+    "exported": "Card exported",
+    "exportFailed": "Export failed",
+    "fields": {
+      "question": "Research question",
+      "method": "Method",
+      "evidence": "Evidence & results",
+      "limitation": "Limitations",
+      "relation": "Why it matters to me",
+      "notes": "My notes"
+    }
+  },
+  "errors": {
+    "common": "Operation failed"
+  }
+}

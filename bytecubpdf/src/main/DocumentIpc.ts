@@ -1,8 +1,11 @@
-import { ipcMain, BrowserWindow, shell } from 'electron'
+import { ipcMain, BrowserWindow, dialog, shell } from 'electron'
 import path from 'path'
 import { DocumentAssetService, type AdoptInput, type Biz, type DeleteResult, type LegacyDeleteResult, type OcrHistoryInput, type PdfHistoryInput, type PreparedTask, type ReadResult } from './services/document/DocumentAssetService'
+import { ReadParseService } from './services/document/ReadParseService'
+import { isBiz } from '@/shared/bizTypes'
 
 const MAX_MD_BYTES = 20 * 1024 * 1024
+const MAX_CONTENT_LIST_BYTES = 20 * 1024 * 1024
 
 function broadcast(channel: string, payload: unknown) {
   for (const window of BrowserWindow.getAllWindows()) {
@@ -11,12 +14,14 @@ function broadcast(channel: string, payload: unknown) {
 }
 
 export function setupDocumentIpc(service: DocumentAssetService) {
+  const readParseService = new ReadParseService(service, broadcast)
+
   ipcMain.handle('doc:stage', async (_event, payload: { filePath: string; displayName: string; biz: Biz }) => {
     try {
       if (!payload || typeof payload.filePath !== 'string' || !payload.filePath || payload.filePath.length > 4096 || typeof payload.displayName !== 'string' || payload.displayName.length > 512) {
         throw new Error('参数无效')
       }
-      if (payload.biz !== 'pdf' && payload.biz !== 'ocr') throw new Error('业务类型无效')
+      if (!isBiz(payload.biz)) throw new Error('业务类型无效')
       const result = await service.stageFile(payload.filePath, payload.displayName, payload.biz)
       return { ok: true, data: result }
     } catch (error) {
@@ -29,7 +34,7 @@ export function setupDocumentIpc(service: DocumentAssetService) {
       if (!payload || typeof payload.handle !== 'string' || typeof payload.displayName !== 'string') {
         throw new Error('参数无效')
       }
-      if (payload.biz !== 'pdf' && payload.biz !== 'ocr') throw new Error('业务类型无效')
+      if (!isBiz(payload.biz)) throw new Error('业务类型无效')
       const result = await service.verifyStaging(payload.handle, payload.displayName, payload.biz)
       return { ok: true, data: result }
     } catch (error) {
@@ -48,7 +53,7 @@ export function setupDocumentIpc(service: DocumentAssetService) {
       if (!payload || typeof payload.displayName !== 'string') {
         throw new Error('参数无效')
       }
-      if (payload.biz !== 'pdf' && payload.biz !== 'ocr') throw new Error('业务类型无效')
+      if (!isBiz(payload.biz)) throw new Error('业务类型无效')
       const data = await service.prepareTask({
         handle: typeof payload.handle === 'string' ? payload.handle : undefined,
         assetUid: typeof payload.assetUid === 'string' ? payload.assetUid : undefined,
@@ -118,7 +123,7 @@ export function setupDocumentIpc(service: DocumentAssetService) {
 
   ipcMain.handle('doc:release-unsettled', async (_event, payload: { taskId: string; biz: Biz; explicitConfirmed: boolean }) => {
     try {
-      if (!payload || typeof payload.taskId !== 'string' || (payload.biz !== 'pdf' && payload.biz !== 'ocr') || payload.explicitConfirmed !== true) {
+      if (!payload || typeof payload.taskId !== 'string' || !isBiz(payload.biz) || payload.explicitConfirmed !== true) {
         throw new Error('必须明确确认相关后端任务已停止后才能解除保护')
       }
       // Only unsettled tasks (never confirmed success/outputs or active running tasks) reach the service's
@@ -167,7 +172,7 @@ export function setupDocumentIpc(service: DocumentAssetService) {
 
   ipcMain.handle('doc:duplicate-warnings', async (_event, payload: { assetUid?: string; md5?: string; biz: Biz }) => {
     try {
-      if (!payload || (typeof payload.assetUid !== 'string' && typeof payload.md5 !== 'string') || (payload.biz !== 'pdf' && payload.biz !== 'ocr')) {
+      if (!payload || (typeof payload.assetUid !== 'string' && typeof payload.md5 !== 'string') || !isBiz(payload.biz)) {
         throw new Error('参数无效')
       }
       // 优先按资产身份查询；旧调用方（按 md5）由服务内部兼容映射
@@ -191,7 +196,7 @@ export function setupDocumentIpc(service: DocumentAssetService) {
 
   ipcMain.handle('doc:unsettled-biz-tasks', async (_event, payload: { biz: Biz }) => {
     try {
-      if (!payload || (payload.biz !== 'pdf' && payload.biz !== 'ocr')) throw new Error('参数无效')
+      if (!payload || !isBiz(payload.biz)) throw new Error('参数无效')
       return { ok: true, data: await service.unsettledBizTasks(payload.biz) }
     } catch (error) {
       return { ok: false, error: error instanceof Error ? error.message : String(error) }
@@ -213,6 +218,7 @@ export function setupDocumentIpc(service: DocumentAssetService) {
           service.ocrMdRoot(),
           service.ocrDocxRoot(),
           service.ocrImageRoot(),
+          service.readRoot(),
         ].map(root => root && path.resolve(root)).filter(Boolean) as string[]
         const resolved = path.resolve(result.path)
         const trusted = trustRoots.some(root => resolved === root || resolved.startsWith(root + path.sep))
@@ -226,7 +232,7 @@ export function setupDocumentIpc(service: DocumentAssetService) {
 
   ipcMain.handle('doc:read-output', async (_event, payload: { taskId: string; kind: string }): Promise<ReadResult> => {
     try {
-      if (!payload || typeof payload.taskId !== 'string' || !['mono', 'dual', 'md', 'docx'].includes(payload.kind)) {
+      if (!payload || typeof payload.taskId !== 'string' || !['mono', 'dual', 'md', 'docx', 'readzip'].includes(payload.kind)) {
         return { path: null, displayName: '', missing: true }
       }
       return await service.readTaskOutputForPreview(payload.taskId, payload.kind)
@@ -345,7 +351,7 @@ export function setupDocumentIpc(service: DocumentAssetService) {
 
   ipcMain.handle('doc:restore-candidate', async (_event, payload: { handle: string; biz: Biz }) => {
     try {
-      if (!payload || typeof payload.handle !== 'string' || (payload.biz !== 'pdf' && payload.biz !== 'ocr')) throw new Error('参数无效')
+      if (!payload || typeof payload.handle !== 'string' || !isBiz(payload.biz)) throw new Error('参数无效')
       return { ok: true, data: await service.restoreCandidate(payload.handle, payload.biz) }
     } catch (error) {
       return { ok: false, data: { restoreRequired: false }, error: error instanceof Error ? error.message : String(error) }
@@ -354,10 +360,10 @@ export function setupDocumentIpc(service: DocumentAssetService) {
 
   ipcMain.handle('doc:restore-original', async (_event, payload: { handle: string; assetUid: string; biz?: Biz }) => {
     try {
-      if (!payload || typeof payload.handle !== 'string' || typeof payload.assetUid !== 'string' || (payload.biz !== undefined && payload.biz !== 'pdf' && payload.biz !== 'ocr')) {
+      if (!payload || typeof payload.handle !== 'string' || typeof payload.assetUid !== 'string' || (payload.biz !== undefined && !isBiz(payload.biz))) {
         throw new Error('参数无效')
       }
-      const asset = await service.restoreOriginal(payload.assetUid, { handle: payload.handle, biz: payload.biz === 'ocr' ? 'ocr' : 'pdf' })
+      const asset = await service.restoreOriginal(payload.assetUid, { handle: payload.handle, biz: payload.biz ?? 'pdf' })
       return { ok: true, data: asset }
     } catch (error) {
       return { ok: false, error: error instanceof Error ? error.message : String(error) }
@@ -387,6 +393,138 @@ export function setupDocumentIpc(service: DocumentAssetService) {
       if (!payload || typeof payload.taskId !== 'string') throw new Error('参数无效')
       await service.cleanupFinishedTask(payload.taskId)
       return { ok: true }
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : String(error) }
+    }
+  })
+
+  // ============================ 论文精读（read biz） ============================
+
+  ipcMain.handle('doc:read-parse', async (_event, payload: { taskId: string }) => {
+    try {
+      if (!payload || typeof payload.taskId !== 'string') throw new Error('参数无效')
+      return await readParseService.startParse(payload.taskId)
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : String(error) }
+    }
+  })
+
+  ipcMain.handle('doc:list-read-histories', async (_event, payload: { page?: number; pageSize?: number }) => {
+    try {
+      const page = Number(payload?.page ?? 1)
+      const pageSize = Number(payload?.pageSize ?? 20)
+      return { ok: true, data: await service.listReadHistories(page, pageSize) }
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : String(error) }
+    }
+  })
+
+  /** 解析记录 Tab：read 业务任务级历史（含失败/取消）。 */
+  ipcMain.handle('doc:list-read-parse-tasks', async (_event, payload: { limit?: number }) => {
+    try {
+      return { ok: true, data: await service.listReadParseTasks(Number(payload?.limit ?? 100)) }
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : String(error) }
+    }
+  })
+
+  /** 精读工作台底稿：markdown 全文 + content_list 块 + 图片资产基址（受信目录内的 file URL）。 */
+  ipcMain.handle('doc:read-content', async (_event, payload: { historyId: number }) => {
+    try {
+      if (!payload || !Number.isSafeInteger(payload.historyId) || payload.historyId <= 0) throw new Error('参数无效')
+      if ((await service.translateBizOf(payload.historyId)) !== 'read') throw new Error('记录不是精读解析结果')
+      const md = await service.readForRecord(payload.historyId, 'md')
+      if (!md.path) return { ok: true, data: { md: '', blocks: [], assetBase: '', displayName: '' } }
+      const meta = await service.readHistoryMeta(payload.historyId)
+      const text = await service.readTextBounded(md.path, 'md', MAX_MD_BYTES)
+      if (!text.ok) throw new Error(text.error || '底稿读取失败')
+      const extractDir = path.dirname(md.path)
+      const contentListPath = md.path.replace(/\.md$/i, '.content_list.json')
+      let blocks: unknown[] = []
+      try {
+        const fsMod = await import('fs/promises')
+        const stat = await fsMod.stat(contentListPath)
+        if (stat.isFile() && stat.size <= MAX_MD_BYTES) {
+          const parsed = JSON.parse(await fsMod.readFile(contentListPath, 'utf8'))
+          if (Array.isArray(parsed)) blocks = parsed.slice(0, 8000)
+        }
+      } catch { /* 无 content_list 时回退纯 markdown 渲染 */ }
+      const assetBase = `file:///${extractDir.replace(/\\/g, '/').split('/').map((seg, i) => i === 0 ? seg : encodeURIComponent(seg)).join('/')}/`
+      return { ok: true, data: { md: text.text ?? '', blocks, assetBase, displayName: meta?.displayName ?? '' } }
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : String(error) }
+    }
+  })
+
+  ipcMain.handle('doc:read-get-progress', async (_event, payload: { historyId: number }) => {
+    try {
+      if (!payload || !Number.isSafeInteger(payload.historyId) || payload.historyId <= 0) throw new Error('参数无效')
+      return { ok: true, data: await service.getReadProgress(payload.historyId) }
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : String(error) }
+    }
+  })
+
+  ipcMain.handle('doc:read-update-progress', async (_event, payload: {
+    historyId: number
+    patch: { goal?: string; progressStep?: number; progressDetail?: unknown; readingCard?: unknown }
+  }) => {
+    try {
+      if (!payload || !Number.isSafeInteger(payload.historyId) || payload.historyId <= 0 || !payload.patch) throw new Error('参数无效')
+      return { ok: true, data: await service.updateReadProgress(payload.historyId, payload.patch) }
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : String(error) }
+    }
+  })
+
+  /** 精读卡导出：主进程弹保存对话框，只写用户显式选择的路径。 */
+  ipcMain.handle('doc:read-export-card', async (_event, payload: { historyId: number }) => {
+    try {
+      if (!payload || !Number.isSafeInteger(payload.historyId) || payload.historyId <= 0) throw new Error('参数无效')
+      if ((await service.translateBizOf(payload.historyId)) !== 'read') throw new Error('记录不是精读解析结果')
+      const meta = await service.readHistoryMeta(payload.historyId)
+      const progress = await service.getReadProgress(payload.historyId)
+      if (!meta || !progress) throw new Error('精读记录不存在')
+      let card: Record<string, unknown> = {}
+      try { card = JSON.parse(progress.reading_card || '{}') } catch { card = {} }
+      const str = (key: string) => String(card[key] ?? '').trim()
+      const lines = [
+        `# 精读卡：${meta.displayName}`,
+        '',
+        `- 阅读目标：${progress.goal || '未设置'}`,
+        `- 解析服务：${meta.parseServiceName || 'MinerU'}（页数 ${meta.totalPages}）`,
+        `- 最近阅读：${progress.updated_at || meta.createdAt}`,
+        '',
+        '## 研究问题',
+        str('question') || '_（未填写）_',
+        '',
+        '## 方法',
+        str('method') || '_（未填写）_',
+        '',
+        '## 证据与结果',
+        str('evidence') || '_（未填写）_',
+        '',
+        '## 局限',
+        str('limitation') || '_（未填写）_',
+        '',
+        '## 与我的关系',
+        str('relation') || '_（未填写）_',
+        '',
+        '## 我的笔记',
+        str('notes') || '_（未填写）_',
+        '',
+      ]
+      const safeName = (meta.displayName || 'paper').replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').replace(/\.pdf$/i, '')
+      const window = BrowserWindow.getAllWindows()[0]
+      const result = await dialog.showSaveDialog(window, {
+        title: '导出精读卡',
+        defaultPath: `精读卡-${safeName}.md`,
+        filters: [{ name: 'Markdown', extensions: ['md'] }],
+      })
+      if (result.canceled || !result.filePath) return { ok: true, canceled: true }
+      const fsMod = await import('fs/promises')
+      await fsMod.writeFile(result.filePath, lines.join('\n'), { encoding: 'utf8' })
+      return { ok: true, canceled: false, filePath: result.filePath }
     } catch (error) {
       return { ok: false, error: error instanceof Error ? error.message : String(error) }
     }

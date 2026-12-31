@@ -254,6 +254,7 @@ export class SqliteDBInit {
             ocrResultMdDir: '',
             ocrResultDocxDir: '',
             ocrImageDir: '',
+            readResultDir: '',
         });
         await probe.initializeTables();
     }

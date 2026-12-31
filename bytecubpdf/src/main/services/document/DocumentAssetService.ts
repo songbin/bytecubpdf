@@ -14,9 +14,10 @@ import { canReleaseByUserConfirmation, canTransition, recoverTaskState, type Tas
 import { decideOriginalRemoval, decideLegacyFileRemoval, parseLegacySourceName } from './referencePolicy'
 import { sanitizeSnapshot } from './settingsSnapshot'
 import { removeFileWithinTrustedRoots, resolveWithinTrustedRoots } from './FileSystem'
+import type { Biz } from '@/shared/bizTypes'
 
 export const MAX_INPUT_BYTES = 512 * 1024 * 1024
-export type Biz = 'pdf' | 'ocr'
+export type { Biz } from '@/shared/bizTypes'
 
 export interface AssetRow {
   asset_uid: string
@@ -68,7 +69,7 @@ export interface PreparedTask {
 
 export interface AdoptInput {
   task_id: string
-  kind: 'mono' | 'dual' | 'md' | 'docx'
+  kind: 'mono' | 'dual' | 'md' | 'docx' | 'readzip'
   backend_name: string
 }
 
@@ -93,6 +94,37 @@ export interface OcrHistoryInput {
   timeConsumed: number
   totalPages: number
   fileType: string
+}
+
+export interface ReadHistoryInput {
+  parseServiceName: string
+  parseModelName: string
+  timeConsumed: number
+  totalPages: number
+  errors: readonly string[]
+}
+
+export interface ReadProgressRow {
+  history_id: number
+  goal: string
+  progress_step: number
+  progress_detail: string
+  reading_card: string
+  updated_at: string
+}
+
+export interface ReadHistoryListItem {
+  id: number
+  sourceFile: string
+  totalPages: number
+  timeConsumed: number
+  createdAt: string
+  platformName: string
+  modelName: string
+  targetFile: string
+  goal: string
+  progress_step: number
+  readUpdatedAt: string
 }
 
 export interface NewHistoryCommit {
@@ -138,6 +170,7 @@ export interface ServiceOptions {
   ocrResultMdDir: string
   ocrResultDocxDir: string
   ocrImageDir: string
+  readResultDir: string
 }
 
 function now(): string {
@@ -220,6 +253,14 @@ export class DocumentAssetService {
         released_at TEXT NOT NULL
       );
       CREATE INDEX IF NOT EXISTS idx_task_release_audits_task ON task_release_audits(task_id);
+      CREATE TABLE IF NOT EXISTS read_progress (
+        history_id INTEGER PRIMARY KEY,
+        goal TEXT NOT NULL DEFAULT '',
+        progress_step INTEGER NOT NULL DEFAULT 1,
+        progress_detail TEXT NOT NULL DEFAULT '',
+        reading_card TEXT NOT NULL DEFAULT '',
+        updated_at TEXT NOT NULL
+      );
     `)
   }
 
@@ -232,8 +273,8 @@ export class DocumentAssetService {
       if (!stat.isFile()) throw new Error('外部文件无效或不是普通文件')
       if (stat.size > limit) throw new Error(`输入文件超过 ${Math.round(limit / (1024 * 1024))} MiB 上限，请拆分或压缩后重试`)
       const ext = path.extname(sanitizeBaseName(displayName)).toLowerCase()
-      const allowed = biz === 'pdf' ? ['.pdf'] : ['.pdf', '.png', '.jpg', '.jpeg']
-      if (!allowed.includes(ext)) throw new Error(biz === 'pdf' ? '仅支持 PDF 文件' : '仅支持 PDF、JPG、JPEG 或 PNG 文件')
+      const allowed = biz === 'ocr' ? ['.pdf', '.png', '.jpg', '.jpeg'] : ['.pdf']
+      if (!allowed.includes(ext)) throw new Error(biz === 'ocr' ? '仅支持 PDF、JPG、JPEG 或 PNG 文件' : '仅支持 PDF 文件')
       await fs.mkdir(this.opts.stagingDir, { recursive: true })
       const handle = crypto.randomBytes(12).toString('hex')
       const file = path.join(this.opts.stagingDir, `${handle}${ext}`)
@@ -260,7 +301,7 @@ export class DocumentAssetService {
     const json = path.join(this.opts.stagingDir, `${handle}.json`)
     const raw = await fs.readFile(json, 'utf8')
     const meta = JSON.parse(raw)
-    if (!meta || meta.handle !== handle || typeof meta.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(meta.sha256) || typeof meta.md5 !== 'string' || !/^[a-f0-9]{32}$/.test(meta.md5) || !Number.isSafeInteger(meta.byteSize) || meta.byteSize < 0 || !['pdf', 'ocr'].includes(meta.biz)) {
+    if (!meta || meta.handle !== handle || typeof meta.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(meta.sha256) || typeof meta.md5 !== 'string' || !/^[a-f0-9]{32}$/.test(meta.md5) || !Number.isSafeInteger(meta.byteSize) || meta.byteSize < 0 || !['pdf', 'ocr', 'read'].includes(meta.biz)) {
       throw new Error('暂存信息无效，请重新选择文件')
     }
     const ext = path.extname(String(meta.displayName ?? '')).toLowerCase()
@@ -382,7 +423,7 @@ export class DocumentAssetService {
         throw new Error('文件校验失败，请重新选择文件')
       }
       if (meta.biz !== biz) throw new Error('暂存文件用途与当前操作不匹配')
-      if (biz === 'pdf' && path.extname(file).toLowerCase() !== '.pdf') throw new Error('PDF任务仅支持 .pdf 暂存文件')
+      if (biz !== 'ocr' && path.extname(file).toLowerCase() !== '.pdf') throw new Error('PDF任务仅支持 .pdf 暂存文件')
       const kind: MediaKind = biz === 'ocr' ? 'unknown' : 'pdf'
       const asset = await this.ensureAssetFromPath(file, displayName || meta.displayName, kind, digest)
       // 暂存件保留到 prepareTask 成功后再清理：用户取消提醒/预检失败后可重试，
@@ -509,6 +550,101 @@ export class DocumentAssetService {
   ocrMdRoot(): string { return this.opts.ocrResultMdDir }
   ocrDocxRoot(): string { return this.opts.ocrResultDocxDir }
   ocrImageRoot(): string { return this.opts.ocrImageDir }
+  readRoot(): string { return this.opts.readResultDir }
+
+  /** 精读解析编排用的受控任务输入路径：只认本任务工作副本，不接受渲染层路径。 */
+  async readTaskInputPath(taskId: string): Promise<string> {
+    if (!/^[0-9a-f-]{36}$/.test(taskId)) throw new Error('任务标识无效')
+    const row = await this.db.get<{ biz: string; state: string; input_relative_path: string }>(
+      `SELECT biz, state, input_relative_path FROM translation_tasks WHERE task_id = ?`,
+      taskId,
+    )
+    if (!row) throw new Error('任务不存在')
+    if (row.biz !== 'read') throw new Error('任务不属于精读业务')
+    if (row.state !== 'prepared' && row.state !== 'running') throw new Error(`任务状态不允许启动解析（当前 ${row.state}）`)
+    if (!isSafeRelativeSegment(row.input_relative_path.split(/[\\/]/).pop() ?? '')) throw new Error('任务输入路径无效')
+    const inputAbs = path.join(this.opts.taskWorkDir, taskId, row.input_relative_path)
+    const checked = await this.readTaskOutput(path.dirname(inputAbs), path.basename(inputAbs))
+    if (!checked.path) throw new Error('任务输入副本缺失，请重新发起解析')
+    return checked.path
+  }
+
+  async translateBizOf(historyId: number): Promise<Biz | null> {
+    if (!Number.isSafeInteger(historyId) || historyId <= 0) return null
+    const row = await this.db.get<{ ext1: string }>(`SELECT ext1 FROM translate_history WHERE id = ?`, historyId)
+    if (!row) return null
+    return row.ext1 === 'ocr' ? 'ocr' : row.ext1 === 'read' ? 'read' : 'pdf'
+  }
+
+  /** 解析记录（Tab 2）：read 业务的任务级历史（含失败/取消），按任务状态+时间倒序。 */
+  async listReadParseTasks(limit: number = 100): Promise<Array<{
+    taskId: string
+    displayName: string
+    state: string
+    historyId: number
+    updatedAt: string
+    lastError: string
+  }>> {
+    const safeLimit = Math.min(200, Math.max(1, Math.floor(Number(limit) || 100)))
+    return this.db.all<Array<{
+      taskId: string
+      displayName: string
+      state: string
+      historyId: number
+      updatedAt: string
+      lastError: string
+    }>>(
+      `SELECT t.task_id AS taskId,
+              COALESCE(a.display_name, t.input_relative_path) AS displayName,
+              t.state,
+              t.history_id AS historyId,
+              t.updated_at AS updatedAt,
+              t.last_error AS lastError
+       FROM translation_tasks t
+       LEFT JOIN document_assets a ON a.asset_uid = t.asset_uid
+       WHERE t.biz = 'read'
+       ORDER BY t.updated_at DESC
+       LIMIT ?`,
+      safeLimit,
+    )
+  }
+
+  /** 精读工作台/列表的主记录视图：translate_history(read) 左联 read_progress。 */
+  async listReadHistories(page: number, pageSize: number): Promise<{ rows: ReadHistoryListItem[]; total: number }> {
+    const safePage = Math.max(1, Math.floor(Number(page) || 1))
+    const safeSize = Math.min(100, Math.max(1, Math.floor(Number(pageSize) || 20)))
+    const totalRow = await this.db.get<{ c: number }>(`SELECT COUNT(*) AS c FROM translate_history WHERE ext1 = 'read'`)
+    const rows = await this.db.all<ReadHistoryListItem[]>(
+      `SELECT th.id, th.sourceFile, th.totalPages, th.timeConsumed, th.createdAt,
+              th.platformName, th.modelName, th.targetFile,
+              COALESCE(rp.goal, '') AS goal, COALESCE(rp.progress_step, 1) AS progress_step,
+              COALESCE(rp.updated_at, th.createdAt) AS readUpdatedAt
+       FROM translate_history th
+       LEFT JOIN read_progress rp ON rp.history_id = th.id
+       WHERE th.ext1 = 'read'
+       ORDER BY COALESCE(rp.updated_at, th.createdAt) DESC, th.id DESC
+       LIMIT ? OFFSET ?`,
+      safeSize,
+      (safePage - 1) * safeSize,
+    )
+    return { rows, total: Number(totalRow?.c ?? 0) }
+  }
+
+  async readHistoryMeta(historyId: number): Promise<{ displayName: string; totalPages: number; createdAt: string; parseServiceName: string; parseModelName: string } | null> {
+    if (!Number.isSafeInteger(historyId) || historyId <= 0) return null
+    const row = await this.db.get<{ sourceFile: string; totalPages: number; createdAt: string; platformName: string; modelName: string }>(
+      `SELECT sourceFile, totalPages, createdAt, platformName, modelName FROM translate_history WHERE id = ? AND ext1 = 'read'`,
+      historyId,
+    )
+    if (!row) return null
+    return {
+      displayName: row.sourceFile,
+      totalPages: Number(row.totalPages ?? 0),
+      createdAt: row.createdAt,
+      parseServiceName: row.platformName,
+      parseModelName: row.modelName,
+    }
+  }
 
   // ============================ tasks ============================
 
@@ -544,15 +680,17 @@ export class DocumentAssetService {
   }): Promise<PreparedTask> {
     return this.enqueue('prepareTask', async () => {
       const { handle, assetUid, displayName, biz, snapshot } = input
-      const cleanSnapshot = sanitizeSnapshot(biz === 'ocr' ? 'ocr' : 'pdf', snapshot)
+      const cleanSnapshot = sanitizeSnapshot(biz, snapshot)
 
-      // OCR 保守串行：后端无取消协议且会清理共享目录，存在未确认 OCR 任务时拒绝新任务。
+      // OCR/精读保守串行：解析服务无可靠取消协议且共用落地目录，存在未确认任务时拒绝新任务。
       // 例外：prepared/preparing 尚未启动后端的旧任务可安全终结并清理，避免死锁。
-      if (biz === 'ocr') {
+      if (biz === 'ocr' || biz === 'read') {
+        const taskLabel = biz === 'ocr' ? '识别' : '精读解析'
         const unsettled = await this.db.get<{ task_id: string; state: string }>(
           `SELECT task_id, state FROM translation_tasks
-           WHERE biz = 'ocr' AND state IN ('preparing','prepared','running','adopting','cancelling','unknown')
+           WHERE biz = ? AND state IN ('preparing','prepared','running','adopting','cancelling','unknown')
            ORDER BY created_at DESC LIMIT 1`,
+          biz,
         )
         if (unsettled) {
           if (unsettled.state === 'prepared' || unsettled.state === 'preparing') {
@@ -560,8 +698,8 @@ export class DocumentAssetService {
             await this.cleanupTaskWorkDir(unsettled.task_id)
           } else {
             throw new Error(unsettled.state === 'unknown' || unsettled.state === 'cancelling'
-              ? '存在状态未知的识别任务，请稍后重试'
-              : '当前已有识别任务正在处理，请等待完成后再试')
+              ? `存在状态未知的${taskLabel}任务，请稍后重试`
+              : `当前已有${taskLabel}任务正在处理，请等待完成后再试`)
           }
         }
       }
@@ -595,7 +733,7 @@ export class DocumentAssetService {
         sourceAbs = staged.file
         meta = staged.meta
         if (meta.biz !== biz) throw new Error('暂存文件用途与当前操作不匹配')
-        if (biz === 'pdf' && path.extname(sourceAbs).toLowerCase() !== '.pdf') throw new Error('PDF任务仅支持 .pdf 暂存文件')
+        if (biz !== 'ocr' && path.extname(sourceAbs).toLowerCase() !== '.pdf') throw new Error('PDF任务仅支持 .pdf 暂存文件')
         digest = await hashFile(sourceAbs)
         if (digest.md5 !== String(meta.md5) || digest.sha256 !== meta.sha256 || digest.byteSize !== Number(meta.byteSize)) throw new Error('文件校验失败，请重新选择文件')
         asset = await this.ensureAssetFromPath(sourceAbs, displayName || meta.displayName, biz === 'ocr' ? 'unknown' : 'pdf', digest)
@@ -686,7 +824,7 @@ export class DocumentAssetService {
   }
 
   private async validatedTaskName(taskId: string, kind: string, backendName: string): Promise<string> {
-    const ext = kind === 'mono' || kind === 'dual' ? '.pdf' : kind === 'md' ? '.md' : kind === 'docx' ? '.docx' : ''
+    const ext = kind === 'mono' || kind === 'dual' ? '.pdf' : kind === 'md' ? '.md' : kind === 'docx' ? '.docx' : kind === 'readzip' ? '.zip' : ''
     const taskStem = String(taskId ?? '').toLowerCase().replace(/[^a-z0-9-]/g, '')
     if (!ext || taskStem.length !== 36) throw new Error('任务输出类型无效')
     const lower = String(backendName ?? '').toLowerCase()
@@ -700,6 +838,9 @@ export class DocumentAssetService {
     } else if (kind === 'md') {
       if (!lower.endsWith('.md')) throw new Error('后端返回的输出类型或扩展名无效')
       suffix = '.md'
+    } else if (kind === 'readzip') {
+      if (!lower.endsWith('.zip')) throw new Error('后端返回的输出类型或扩展名无效')
+      suffix = '.zip'
     } else {
       if (!lower.endsWith('.docx')) throw new Error('后端返回的输出类型或扩展名无效')
       suffix = '.docx'
@@ -769,7 +910,7 @@ export class DocumentAssetService {
    */
   async releaseUnsettledTask(taskId: string, biz: Biz): Promise<{ released: boolean; previousState?: TaskState }> {
     return this.enqueue('releaseUnsettledTask', async () => {
-      if (biz !== 'ocr' && biz !== 'pdf') throw new Error('业务类型无效')
+      if (biz !== 'ocr' && biz !== 'pdf' && biz !== 'read') throw new Error('业务类型无效')
       if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(taskId)) throw new Error('任务标识无效')
       const row = await this.db.get<{ biz: string; state: string; history_id: number }>(`SELECT biz, state, history_id FROM translation_tasks WHERE task_id = ?`, taskId)
       if (!row) throw new Error('任务不存在')
@@ -848,7 +989,9 @@ export class DocumentAssetService {
       }
       const expected = row.biz === 'ocr'
         ? ['md', 'docx']
-        : input.kind === 'mono' ? ['mono'] : ['mono', 'dual']
+        : row.biz === 'read'
+          ? ['readzip']
+          : input.kind === 'mono' ? ['mono'] : ['mono', 'dual']
       if (!expected.includes(input.kind)) throw new Error(`输出类型 ${input.kind} 与业务 ${row.biz} 不符`)
 
       const landing =
@@ -856,7 +999,9 @@ export class DocumentAssetService {
           ? input.kind === 'md'
             ? this.opts.ocrResultMdDir
             : this.opts.ocrResultDocxDir
-          : this.opts.translateDir
+          : row.biz === 'read'
+            ? this.opts.readResultDir
+            : this.opts.translateDir
       if (!isSafeRelativeSegment(input.backend_name)) throw new Error('后端返回的文件名无效')
       const sourcePath = path.join(landing, input.backend_name)
       // 领养只认本任务允许目录内的普通文件，不碰别人与后端共享资源
@@ -1063,6 +1208,189 @@ export class DocumentAssetService {
     })
   }
 
+  /**
+   * Commit a finished read-parse task. The MinerU result zip was already
+   * adopted into readResultDir; here we extract the bounded working set
+   * (markdown + content list + images) into a per-task extract folder, then
+   * write the history row, asset ref and read_progress seed in one
+   * transaction. Replays (retry after a failed extraction/commit) are
+   * idempotent: unknown/failed tasks never commit.
+   */
+  async commitReadHistory(taskId: string, input: ReadHistoryInput): Promise<NewHistoryCommit> {
+    return this.enqueue('commitReadHistory', async () => {
+      const task = await this.db.get<{ asset_uid: string; state: string; history_id: number; snapshot_json: string }>(
+        `SELECT asset_uid, state, history_id, snapshot_json FROM translation_tasks WHERE task_id = ?`,
+        taskId,
+      )
+      if (!task) throw new Error('任务不存在')
+      if (task.history_id > 0) return { historyId: task.history_id, business: 'read', outputPaths: [], sourceAssetPath: null }
+      if (task.state !== 'adopting' && task.state !== 'running') {
+        throw new Error(`任务状态不允许提交历史（当前 ${task.state}）`)
+      }
+      const zip = await this.db.get<TaskOutputRow>(`SELECT * FROM task_outputs WHERE task_id = ? AND kind = 'readzip'`, taskId)
+      if (!zip) throw new Error('解析结果包尚未落盘，无法提交历史')
+      const asset = await this.db.get<AssetRow>(`SELECT * FROM document_assets WHERE asset_uid = ?`, task.asset_uid)
+      if (!asset) throw new Error('原件记录缺失，无法提交历史')
+      const snapshot = task.snapshot_json ? JSON.parse(task.snapshot_json) : {}
+
+      const extractDir = path.join(this.opts.readResultDir, `${taskId}-extract`)
+      const extracted = await this.extractReadPackage(zip.relative_path, extractDir, taskId)
+      const errorsJson = input.errors.length ? JSON.stringify(input.errors) : ''
+      const ext6 = JSON.stringify(snapshot)
+      // 优先用调用方提供的页数；未提供（0）时取解析 content_list 统计的实际页数
+      const totalPages = Math.max(0, Math.floor(input.totalPages)) || extracted.totalPages
+
+      const historyId = await inTransaction(this.db, async () => {
+        const result = await this.db.run(
+          `INSERT INTO translate_history
+           (platformId, platformName, modelId, modelName, sourceFile, targetFile,
+            sourceLanguage, targetLanguage, timeConsumed, totalPages, translationEngine,
+            ext1, ext2, ext3, ext4, ext5, ext6)
+           VALUES (?, ?, ?, ?, ?, ?, '', '', ?, ?, ?, 'read', ?, '', ?, '', ?)`,
+          String(input.parseServiceName ?? 'MinerU'),
+          String(input.parseServiceName ?? 'MinerU'),
+          String(input.parseModelName ?? ''),
+          String(input.parseModelName ?? ''),
+          asset.display_name,
+          zip.relative_path,
+          Math.max(0, Math.round(input.timeConsumed)),
+          totalPages,
+          'MinerU',
+          zip.relative_path,
+          extracted.mdRelativePath,
+          ext6,
+        )
+        if (!Number.isSafeInteger(result.lastID) || Number(result.lastID) <= 0) {
+          throw new Error('历史记录未返回有效标识')
+        }
+        const id = Number(result.lastID)
+        await this.db.run(
+          `INSERT INTO history_asset_refs (history_id, asset_uid, source_display_name) VALUES (?, ?, ?)`,
+          id,
+          task.asset_uid,
+          asset.display_name,
+        )
+        await this.db.run(
+          `INSERT INTO read_progress (history_id, goal, progress_step, progress_detail, reading_card, updated_at)
+           VALUES (?, '', 1, '', '', ?)`,
+          id,
+          now(),
+        )
+        await this.db.run(
+          `UPDATE translation_tasks SET state = 'succeeded', history_id = ?, completion_json = ?, updated_at = ? WHERE task_id = ?`,
+          id,
+          JSON.stringify({ history_id: id }),
+          now(),
+          taskId,
+        )
+        return id
+      })
+
+      await this.cleanupTaskWorkDir(taskId)
+      return {
+        historyId,
+        business: 'read',
+        outputPaths: [{ kind: 'readzip', relative_path: zip.relative_path }],
+        sourceAssetPath: path.join(this.opts.originalsDir, asset.relative_path),
+      }
+    })
+  }
+
+  /**
+   * Zip-slip-safe bounded extraction of a MinerU result package. Only the
+   * markdown, content_list.json and images/ entries are materialized; every
+   * target path must resolve inside the per-task extract folder.
+   */
+  private async extractReadPackage(zipRelative: string, extractDir: string, taskId: string): Promise<{ mdRelativePath: string; totalPages: number }> {
+    const packed = await this.readTaskOutput(this.opts.readResultDir, zipRelative)
+    if (!packed.path) throw new Error('解析结果包缺失，请稍后重试')
+    const JSZip = (await import('jszip')).default
+    const zip = await JSZip.loadAsync(await fs.readFile(packed.path))
+    const names = Object.keys(zip.files).filter(name => !zip.files[name].dir)
+    const mdEntries = names.filter(name => name.toLowerCase().endsWith('.md'))
+    const contentListEntry = names.find(name => name.toLowerCase().endsWith('content_list.json')) ?? null
+    const imageEntries = names.filter(name => {
+      const lower = name.toLowerCase()
+      const idx = lower.lastIndexOf('images/')
+      return idx >= 0 && idx + 'images/'.length < name.length
+    })
+    if (mdEntries.length === 0) throw new Error('解析结果包中未找到 Markdown 文件')
+    const mdName = mdEntries.find(name => /full\.md$/i.test(name))
+      ?? mdEntries.sort((a, b) => a.split('/').length - b.split('/').length || a.length - b.length)[0]
+
+    const targetWithin = (targetName: string): string => {
+      const target = path.join(extractDir, targetName)
+      if (!resolveWithinTrustedRoots(target, [extractDir])) throw new Error('解析结果包含非法路径，已拒绝解包')
+      return target
+    }
+
+    await fs.mkdir(extractDir, { recursive: true })
+    const mdText = await zip.files[mdName].async('string')
+    await fs.writeFile(targetWithin(`${taskId}.md`), mdText, { encoding: 'utf8' })
+
+    let totalPages = 0
+    if (contentListEntry) {
+      const raw = await zip.files[contentListEntry].async('string')
+      try {
+        const parsed = JSON.parse(raw)
+        if (Array.isArray(parsed)) {
+          let maxPage = -1
+          for (const item of parsed) {
+            const idx = Number((item as { page_idx?: unknown })?.page_idx)
+            if (Number.isSafeInteger(idx) && idx > maxPage) maxPage = idx
+          }
+          totalPages = maxPage + 1
+        }
+      } catch { /* 解析失败不阻断提交；原始 JSON 仍保留给渲染层 */ }
+      await fs.writeFile(targetWithin(`${taskId}.content_list.json`), raw, { encoding: 'utf8' })
+    }
+    // fs.writeFile 不建父目录：MinerU 结果包的图片统一在 images/ 下，先建目录再写
+    await fs.mkdir(path.join(extractDir, 'images'), { recursive: true })
+    for (const name of imageEntries.slice(0, 500)) {
+      const idx = name.toLowerCase().lastIndexOf('images/')
+      const rel = 'images/' + name.slice(idx + 'images/'.length)
+      const segments = rel.split('/')
+      if (segments.some(seg => seg !== 'images' && !isSafeRelativeSegment(seg))) continue
+      const data = await zip.files[name].async('nodebuffer')
+      await fs.writeFile(targetWithin(rel), data)
+    }
+    return { mdRelativePath: `${taskId}-extract/${taskId}.md`, totalPages }
+  }
+
+  /** 精读进度（D4：主进程单写）。整文档式更新，字段级白名单校验。 */
+  async getReadProgress(historyId: number): Promise<ReadProgressRow | null> {
+    if (!Number.isSafeInteger(historyId) || historyId <= 0) return null
+    return (await this.db.get<ReadProgressRow>(`SELECT * FROM read_progress WHERE history_id = ?`, historyId)) ?? null
+  }
+
+  async updateReadProgress(
+    historyId: number,
+    patch: { goal?: string; progressStep?: number; progressDetail?: unknown; readingCard?: unknown },
+  ): Promise<ReadProgressRow> {
+    return this.enqueue('updateReadProgress', async () => {
+      const row = await this.db.get<ReadProgressRow>(`SELECT * FROM read_progress WHERE history_id = ?`, historyId)
+      if (!row) throw new Error('精读记录不存在')
+      const next = {
+        goal: patch.goal !== undefined ? String(patch.goal ?? '').slice(0, 200) : row.goal,
+        progress_step: patch.progressStep !== undefined
+          ? (Number.isSafeInteger(patch.progressStep) && Number(patch.progressStep) >= 1 && Number(patch.progressStep) <= 4 ? Number(patch.progressStep) : row.progress_step)
+          : row.progress_step,
+        progress_detail: patch.progressDetail !== undefined
+          ? JSON.stringify(patch.progressDetail ?? {}).slice(0, 256 * 1024)
+          : row.progress_detail,
+        reading_card: patch.readingCard !== undefined
+          ? JSON.stringify(patch.readingCard ?? {}).slice(0, 512 * 1024)
+          : row.reading_card,
+        updated_at: now(),
+      }
+      await this.db.run(
+        `UPDATE read_progress SET goal = ?, progress_step = ?, progress_detail = ?, reading_card = ?, updated_at = ? WHERE history_id = ?`,
+        next.goal, next.progress_step, next.progress_detail, next.reading_card, next.updated_at, historyId,
+      )
+      return { ...row, ...next }
+    })
+  }
+
   // ============================ reads ============================
 
   async readForRecord(historyId: number, kind: string): Promise<ReadResult> {
@@ -1107,6 +1435,30 @@ export class DocumentAssetService {
         if (!row) return { path: null, displayName: '', missing: true }
         const root = row.ext2 === 'image' ? this.opts.ocrImageDir : this.opts.uploadDir
         return this.legacyRead(root, row.sourceFile)
+      }
+      return { path: null, displayName: '', missing: true }
+    }
+    if (biz.ext1 === 'read') {
+      const task = await this.db.get<{ task_id: string }>(`SELECT task_id FROM translation_tasks WHERE history_id = ?`, historyId)
+      if (kind === 'md' || kind === 'readmd') {
+        // 精读底稿：解包目录内的 {taskId}.md（zip 解包时已受控写入）
+        if (!task) return { path: null, displayName: '', missing: true }
+        return this.readTaskOutput(this.opts.readResultDir, `${task.task_id}-extract/${task.task_id}.md`)
+      }
+      if (kind === 'readzip') {
+        const output = task
+          ? await this.db.get<TaskOutputRow>(`SELECT * FROM task_outputs WHERE task_id = ? AND kind = 'readzip'`, task.task_id)
+          : null
+        if (!output) return { path: null, displayName: '', missing: true }
+        return this.readTaskOutput(this.opts.readResultDir, output.relative_path)
+      }
+      if (kind === 'source') {
+        const ref = await this.db.get<{ asset_uid: string; source_display_name: string }>(
+          `SELECT asset_uid, source_display_name FROM history_asset_refs WHERE history_id = ?`,
+          historyId,
+        )
+        if (ref) return this.readOriginal(ref.asset_uid, ref.source_display_name)
+        return { path: null, displayName: '', missing: true }
       }
       return { path: null, displayName: '', missing: true }
     }
@@ -1174,7 +1526,9 @@ export class DocumentAssetService {
     )
     if (!output) return { path: null, displayName: '', missing: true }
     const root = kind === 'mono' || kind === 'dual' ? this.opts.translateDir
-      : kind === 'md' ? this.opts.ocrResultMdDir : this.opts.ocrResultDocxDir
+      : kind === 'md' ? this.opts.ocrResultMdDir
+      : kind === 'readzip' ? this.opts.readResultDir
+      : this.opts.ocrResultDocxDir
     return this.readTaskOutput(root, output.relative_path)
   }
 
@@ -1392,8 +1746,16 @@ export class DocumentAssetService {
       `SELECT ext1, sourceFile, ext2 FROM translate_history WHERE id = ?`, historyId,
     )
     if (!row) throw new Error('记录不存在')
-    const biz: Biz = row.ext1 === 'ocr' ? 'ocr' : 'pdf'
+    const biz: Biz = row.ext1 === 'ocr' ? 'ocr' : row.ext1 === 'read' ? 'read' : 'pdf'
     const ref = await this.db.get<{ asset_uid: string }>(`SELECT asset_uid FROM history_asset_refs WHERE history_id = ?`, historyId)
+    // 精读记录必经资产库创建；无引用时保守返回自身，避免误用 pdf/ocr 的 legacy 根
+    if (biz === 'read' && !ref) {
+      const current: HistoryDuplicatesRow = {
+        id: historyId, biz, platformName: '', modelName: '', translationEngine: '',
+        sourceLanguage: '', targetLanguage: '', totalPages: 0, createdAt: '', snapshot_json: '', preview_kinds: [],
+      }
+      return { historyId, biz, resolved: false, histories: [current] }
+    }
     let warnings: DuplicateWarning | null = null
     if (ref) {
       warnings = await this.duplicateWarnings(ref.asset_uid, biz)
@@ -1507,7 +1869,7 @@ export class DocumentAssetService {
 
       const outputs = await this.db.all<(TaskOutputRow & { source_root: string })[]>(
         `SELECT o.task_id, o.kind, o.relative_path, o.backend_name,
-                CASE o.kind WHEN 'mono' THEN 'translate' WHEN 'dual' THEN 'translate' WHEN 'md' THEN 'ocr-md' ELSE 'ocr-docx' END AS source_root
+                CASE o.kind WHEN 'mono' THEN 'translate' WHEN 'dual' THEN 'translate' WHEN 'md' THEN 'ocr-md' WHEN 'readzip' THEN 'read' ELSE 'ocr-docx' END AS source_root
          FROM task_outputs o
          JOIN translation_tasks t ON t.task_id = o.task_id
          WHERE t.history_id = ?`,
@@ -1515,6 +1877,7 @@ export class DocumentAssetService {
       )
       let outputsRemoved = 0
       let outputsFailed = 0
+      const readTaskIds: string[] = []
       for (const output of outputs) {
         if (!isSafeRelativeSegment(output.relative_path)) {
           warnings.push(`输出记录名称无效，已保留记录待重试: ${output.kind}`)
@@ -1526,12 +1889,30 @@ export class DocumentAssetService {
             ? this.opts.translateDir
             : output.kind === 'md'
               ? this.opts.ocrResultMdDir
-              : this.opts.ocrResultDocxDir
+              : output.kind === 'readzip'
+                ? this.opts.readResultDir
+                : this.opts.ocrResultDocxDir
+        if (output.kind === 'readzip') readTaskIds.push(output.task_id)
         const file = path.join(root, output.relative_path)
         // 用资产身份（task_outputs 唯一文件名）删除；缺失不算失败，避免可重试循环
         const removed = await removeFileWithinTrustedRoots(file, [root])
         if (removed.removed) outputsRemoved += 1
         else if (removed.reason !== 'missing') outputsFailed += 1
+      }
+
+      // 精读解包目录随 zip 输出一并清理；失败计为可重试，避免残留孤儿目录
+      for (const readTaskId of readTaskIds) {
+        if (!/^[0-9a-f-]{36}$/.test(readTaskId)) continue
+        const extractDir = path.join(this.opts.readResultDir, `${readTaskId}-extract`)
+        const present = await fs.lstat(extractDir).then(() => true).catch(() => false)
+        if (!present) continue
+        try {
+          await fs.rm(extractDir, { recursive: true, force: true })
+          outputsRemoved += 1
+        } catch {
+          outputsFailed += 1
+          warnings.push('精读解析内容目录清理失败，可稍后重试')
+        }
       }
 
       let sourceRemoved = false
@@ -1541,7 +1922,7 @@ export class DocumentAssetService {
         const refs = await this.db.all<Array<{ history_id: number; biz: string }>>(
           `SELECT ref.history_id, th.ext1 AS biz
            FROM history_asset_refs ref JOIN translate_history th ON th.id = ref.history_id
-           WHERE ref.asset_uid = ? AND th.ext1 IN ('pdf','ocr')`,
+           WHERE ref.asset_uid = ? AND th.ext1 IN ('pdf','ocr','read')`,
           ref.asset_uid,
         )
         const leases = await this.db.all<Array<{ task_id: string; state: string }>>(
@@ -1551,7 +1932,7 @@ export class DocumentAssetService {
         const decision = decideOriginalRemoval({
           removeSource,
           ownHistoryId: historyId,
-          refs: refs.map(r => ({ historyId: r.history_id, biz: r.biz as 'pdf' | 'ocr' })),
+          refs: refs.map(r => ({ historyId: r.history_id, biz: r.biz as Biz })),
           leases: leases.map(l => ({ taskId: l.task_id, state: l.state as TaskState })),
         })
         sourceKeepReason = decision.reason
@@ -1591,6 +1972,7 @@ export class DocumentAssetService {
       await inTransaction(this.db, async () => {
         await this.db.run(`DELETE FROM translate_history WHERE id = ?`, historyId)
         await this.db.run(`DELETE FROM history_asset_refs WHERE history_id = ?`, historyId)
+        await this.db.run(`DELETE FROM read_progress WHERE history_id = ?`, historyId)
         await this.db.run(`DELETE FROM task_outputs WHERE task_id IN (SELECT task_id FROM translation_tasks WHERE history_id = ?)`, historyId)
         await this.db.run(`DELETE FROM translation_tasks WHERE history_id = ?`, historyId)
         if (pendingSource) {

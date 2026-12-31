@@ -37,6 +37,7 @@
     "dompurify": "^3.2.5",
     "electron-updater": "^6.6.2",
     "js-sha3": "^0.9.3",
+    "jszip": "3.10.1",
     "katex": "^0.16.22",
     "langchain": "^0.3.20",
     "mammoth": "^1.9.1",

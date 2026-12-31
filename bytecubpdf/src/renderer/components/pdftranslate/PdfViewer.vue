@@ -12,6 +12,7 @@
       />
       <iframe
         v-else-if="mediaUrl && kind === 'pdf'"
+        :key="mediaUrl"
         :src="mediaUrl"
         :style="{ transform: `scale(${scale / 100})` }"
       ></iframe>
@@ -34,12 +35,15 @@ interface Props {
   kind?: 'pdf' | 'image'
   title?: string
   scale?: number
+  /** Optional 1-based page hint appended as #page= for the embedded viewer (T6 spike; graceful when unsupported). */
+  page?: number
 }
 
 const props = withDefaults(defineProps<Props>(), {
   title: 'PDF 阅读器',
   scale: 100,
-  kind: 'pdf'
+  kind: 'pdf',
+  page: 0
 })
 const mediaUrl = computed(() => {
   const value = props.filePath?.trim() ?? ''
@@ -50,7 +54,9 @@ const mediaUrl = computed(() => {
   if (normalized.split('/').some(s => s === '.' || s === '..')) return ''
   const prefix = props.kind === 'image' ? /\.(jpe?g|png)$/i : /\.pdf$/i
   if (!prefix.test(normalized)) return ''
-  return `file:///${normalized.split('/').map((s, i) => i === 0 ? s : encodeURIComponent(s)).join('/')}`
+  const encoded = `file:///${normalized.split('/').map((s, i) => i === 0 ? s : encodeURIComponent(s)).join('/')}`
+  // 页码片段：内嵌查看器多数支持 #page=N；不支持时仅忽略片段，不影响打开
+  return props.kind === 'pdf' && props.page > 0 ? `${encoded}#page=${Math.floor(props.page)}` : encoded
 })
 
 const viewerRef = ref<HTMLElement | null>(null)
